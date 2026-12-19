@@ -1,0 +1,198 @@
+{
+  "source": "Official Galatiq case, prepared local copies",
+  "source_revision": null,
+  "root": "data/invoices",
+  "expectations": "LLD 3.1 F76 inventory or integrity checks only. Null means unspecified. No processing results.",
+  "files": [
+    {
+      "path": "invoice1.txt",
+      "sha256": "7308ab3d7ff26ee338e16ba304e762f0ac90403958d6211cfab36c94eb14dfd1",
+      "size_bytes": 273,
+      "format": "TXT",
+      "encoding": "UTF-8 (ASCII subset)",
+      "business_number": "INV-1001",
+      "ambiguity": null,
+      "expected_check": "inventory pass"
+    },
+    {
+      "path": "invoice_1002.txt",
+      "sha256": "c08f8f1d07aa17791fff4b7b25706b011ed230994b9f9058df75f9ef24f9dbd4",
+      "size_bytes": 148,
+      "format": "TXT",
+      "encoding": "UTF-8 (ASCII subset)",
+      "business_number": "1002",
+      "ambiguity": "Literal number corresponds to F76 INV-1002 by item and quantity. Abbreviated labels.",
+      "expected_check": "GadgetX requested 20, available 5"
+    },
+    {
+      "path": "invoice_1003.txt",
+      "sha256": "7e71c764fee9d01f42417e8091b0ad26e8c5ce4a88231b545486fbd613967e09",
+      "size_bytes": 279,
+      "format": "TXT",
+      "encoding": "UTF-8 (ASCII subset)",
+      "business_number": "INV-1003",
+      "ambiguity": "Relative due date.",
+      "expected_check": "FakeItem zero stock"
+    },
+    {
+      "path": "invoice_1004.json",
+      "sha256": "4cd1081738ded8532a7e5a36107723b26459b165bbf5b6c4bca89c437c13b351",
+      "size_bytes": 487,
+      "format": "JSON",
+      "encoding": "UTF-8 (ASCII subset)",
+      "business_number": "INV-1004",
+      "ambiguity": "Original and revision share number. F76 does not resolve revision authority.",
+      "expected_check": "inventory pass"
+    },
+    {
+      "path": "invoice_1004_revised.json",
+      "sha256": "4383b9318c589fd835fb247b43fd013c3eab3d0295c55dab72465e71893782d2",
+      "size_bytes": 641,
+      "format": "JSON",
+      "encoding": "UTF-8 (ASCII subset)",
+      "business_number": "INV-1004",
+      "ambiguity": "Original and revision share number. F76 does not resolve revision authority.",
+      "expected_check": "inventory pass"
+    },
+    {
+      "path": "invoice_1005.json",
+      "sha256": "ab99b9f5a37071378f0c824a63af4776ebafe37be1b04b3e97c4874ebd6a31ac",
+      "size_bytes": 560,
+      "format": "JSON",
+      "encoding": "UTF-8 (ASCII subset)",
+      "business_number": "INV-1005",
+      "ambiguity": null,
+      "expected_check": null
+    },
+    {
+      "path": "invoice_1006.csv",
+      "sha256": "7f8177bebb8054253fd11f873b63272d36da4068a7c7043dce06143e3f5c35a2",
+      "size_bytes": 249,
+      "format": "CSV",
+      "encoding": "UTF-8 (ASCII subset)",
+      "business_number": "INV-1006",
+      "ambiguity": null,
+      "expected_check": "inventory pass"
+    },
+    {
+      "path": "invoice_1007.csv",
+      "sha256": "332b4c6464b59d5a286549ae8c0cc69f0eaec8f15665324a32c2a91839e8f2fe",
+      "size_bytes": 358,
+      "format": "CSV",
+      "encoding": "UTF-8 (ASCII subset)",
+      "business_number": "INV-1007",
+      "ambiguity": null,
+      "expected_check": null
+    },
+    {
+      "path": "invoice_1008.txt",
+      "sha256": "a72eaf616b0f9fdba3266371bc21b77664ee5627511dd98c976329cb9c906a12",
+      "size_bytes": 453,
+      "format": "TXT",
+      "encoding": "UTF-8 (ASCII subset)",
+      "business_number": "INV-1008",
+      "ambiguity": null,
+      "expected_check": "missing SuperGizmo and MegaSprocket"
+    },
+    {
+      "path": "invoice_1009.json",
+      "sha256": "305a453ed46b0b54f681b58b4ac218cd93057dd4ee14e2110be61c1ce1a072a2",
+      "size_bytes": 409,
+      "format": "JSON",
+      "encoding": "UTF-8 (ASCII subset)",
+      "business_number": "INV-1009",
+      "ambiguity": "Supplier and due date absent.",
+      "expected_check": "negative quantity before aggregation"
+    },
+    {
+      "path": "invoice_1010.txt",
+      "sha256": "99d9958bf530d30d0766c26a9b1f2ea4810b0da9399ab8da24ec47e764872871",
+      "size_bytes": 816,
+      "format": "TXT",
+      "encoding": "UTF-8 (ASCII subset)",
+      "business_number": "INV-1010",
+      "ambiguity": null,
+      "expected_check": null
+    },
+    {
+      "path": "invoice_1011.pdf",
+      "sha256": "bf3d624f6dceec42f52ac7129c14fcb975f976dc3ccaba1f07abd4f18c511da6",
+      "size_bytes": 1479,
+      "format": "PDF",
+      "encoding": "binary",
+      "business_number": "INV-1011",
+      "ambiguity": "Multiple representations, identity unresolved.",
+      "expected_check": null
+    },
+    {
+      "path": "invoice_1011.txt",
+      "sha256": "fce3d019284fe8d5a1453caaf7903d0a7a1fecd00476ed256767575f03382de7",
+      "size_bytes": 546,
+      "format": "TXT",
+      "encoding": "UTF-8 (ASCII subset)",
+      "business_number": "INV-1011",
+      "ambiguity": "Multiple representations, identity unresolved.",
+      "expected_check": null
+    },
+    {
+      "path": "invoice_1012.pdf",
+      "sha256": "c20e713fe9e64c90b75b8ac4f38b12c719768c38e86428481e8bec6183035d43",
+      "size_bytes": 1435,
+      "format": "PDF",
+      "encoding": "binary",
+      "business_number": "INV 1012",
+      "ambiguity": "Multiple representations with ambiguous characters in date and line amount.",
+      "expected_check": null
+    },
+    {
+      "path": "invoice_1012.txt",
+      "sha256": "e2a9e555b3bb5563fab5a408451586dc2d1c8e107780c9724ce9309ce96a15f7",
+      "size_bytes": 777,
+      "format": "TXT",
+      "encoding": "UTF-8 (ASCII subset)",
+      "business_number": "INV 1012",
+      "ambiguity": "Multiple representations with ambiguous characters in date and line amount.",
+      "expected_check": null
+    },
+    {
+      "path": "invoice_1013.json",
+      "sha256": "70b9e1fe4acf7316d5a0e0f0a0922c50ca4492241dd07c704e74c9dc7881d63b",
+      "size_bytes": 1125,
+      "format": "JSON",
+      "encoding": "UTF-8 (ASCII subset)",
+      "business_number": "INV-1013",
+      "ambiguity": "Multiple representations and repeated items.",
+      "expected_check": null
+    },
+    {
+      "path": "invoice_1013.pdf",
+      "sha256": "b9c553d0bf2ed57f8000a34a87cf15c725d43edc08f82d2e3ea1a9aa0379e317",
+      "size_bytes": 1876,
+      "format": "PDF",
+      "encoding": "binary",
+      "business_number": "INV-1013",
+      "ambiguity": "Multiple representations and repeated items.",
+      "expected_check": null
+    },
+    {
+      "path": "invoice_1015.csv",
+      "sha256": "6cbed47ed55eabedc5aab7d22c8a6e6f067baa5addb96969ab58fe118fcaf7e2",
+      "size_bytes": 377,
+      "format": "CSV",
+      "encoding": "UTF-8 (ASCII subset)",
+      "business_number": "INV-1015",
+      "ambiguity": null,
+      "expected_check": null
+    },
+    {
+      "path": "invoice_1016.json",
+      "sha256": "fa57af73e932b9a6900b9c7473efc2a8c584f525d9b8feee33052c72b3d0917c",
+      "size_bytes": 584,
+      "format": "JSON",
+      "encoding": "UTF-8 (ASCII subset)",
+      "business_number": "INV-1016",
+      "ambiguity": null,
+      "expected_check": "missing WidgetC"
+    }
+  ]
+}
