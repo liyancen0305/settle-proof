@@ -37,6 +37,14 @@ Outstanding payments {{ d.outstanding }} · Unknown {{ d.unknown }} · Investiga
 <h2>Model usage</h2><progress aria-label="Monthly known USD" max="{{ d.monthly.maximum }}" value="{{ d.monthly.known_usd }}"></progress><p>Failures {{ d.model_failures }} · {{ d.monthly.mode }} · {{ d.monthly.zone }} [{{ d.monthly.start }}, {{ d.monthly.end }}) · USD maximum {{ d.monthly.maximum }} · Reserved {{ d.monthly.reserved }} · Unbounded {{ d.monthly.unresolved }} · Remaining {{ d.monthly.remaining if d.monthly.remaining!=none else "Unknown" }} · Settled USD {{ d.monthly.known_usd }} · Unresolved fees {{ d.monthly.unknown }} · {% for name,n in d.monthly.sources.items() %}{{ name }} · {{ n }} {% endfor %}</p>
 <details><summary>Per-invoice reservations · {{ d.budgets|length }} records</summary>{% for i,b in d.budgets.items() %}<article>{{ i }}{{ allowance(b) }}</article>{% endfor %}</details>
 <h2>Emergency Controls</h2>
+{% if emergency %}
+<details><summary>Manage dispatch · Revision {{ emergency.revision }}</summary>
+<form method="post" action="/api/v1/automation/pause">{{ security(emergency.revision) }}<label>Incident description<input name="reason" required maxlength="300"></label><button>Pause automation</button></form>
+{% if emergency.current and not emergency.blocked %}
+<form method="post" action="/api/v1/automation/resume-requests">{{ security(emergency.revision) }}<label>Recovery summary<input name="reason" required></label><label>Recovery evidence<input name="evidence" required></label><button>Request resume</button></form>
+{% for r in emergency.history if r.pending and not r.stale and r.actor!=user.actor %}
+<form method="post" action="/api/v1/automation/resume-requests/{{ r.id }}/review">{{ security(r.base) }}Requested by {{ r.actor }} · {{ r.reason }} · {{ r.evidence }}<input type="hidden" name="evidence" value="{{ r.evidence }}"><label>Review justification<input name="reason" required></label><button name="verdict" value="approve">Approve resume</button><button name="verdict" value="reject">Reject resume</button></form>{% endfor %}
+{% endif %}</details>{% endif %}
 <p>Dispatch is {{ 'paused' if user.paused else 'enabled' }}. Holds remain in force after independent resume review.</p>
 {% if 'operate' in user.capabilities %}<a href="/settings#operate">Pause or request independent resume</a>{% endif %}
 <h2>IT Support &amp; Documentation</h2>

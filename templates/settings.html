@@ -15,7 +15,12 @@
 <p id="bands" aria-live="polite">Current · L1 through {{ money(section.current.l1_ceiling) }} · AP through {{ money(section.current.l2_ceiling) }} · Above this, AP then independent VP</p>
 {% else %}
 <p>Monitor warns. Enforce blocks unaffordable calls before spending. Reservations and retries count against limits.</p>
-<details><summary>AI Model Configuration</summary>Inference · {{ user.mode }} · No live provider configured for this offline workspace. Last connection · Never tested. A provider request may incur cost. <button disabled>Test Connection</button></details>
+{% if budget %}<p>Monthly USD · {{ budget.mode }} · Known {{ budget.known_usd }} · Reserved {{ budget.reserved }} · Remaining {{ budget.remaining if budget.remaining!=none else 'Unknown' }} · Unresolved {{ budget.unresolved }}</p>
+<progress aria-label="Known monthly spend" max="{{ budget.maximum }}" value="{{ budget.known_usd }}"></progress>{% endif %}
+<details><summary>AI Model Configuration</summary>Inference · {{ user.mode }} · Last successful connection · {{ probe.success if probe and probe.success else 'Never tested' }}.
+{% if connection_enabled %}<form method="post" action="/api/v1/settings/connection"><input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="command_id" value="{{ new_key() }}"><label><input type="checkbox" name="confirm" value="yes" required>Confirm simulated connection test. Provider tests may incur cost.</label><button>Test Connection</button>{{ probe.status or 'Not tested' }}</form>
+{% else %}Provider and remote model unavailable in offline mode. <button disabled>Test Connection</button>{% endif %}</details>
+<p>Fixed transport policy · 3 attempts, 1 and 4 seconds plus up to 1 second jitter, 20-second provider timeout. Business rejection never triggers a transport retry.</p>
 {% endif %}
 {% set names=dict(l1_ceiling='Automatic Approval Limit · USD',l2_ceiling='VP Approval Threshold · USD',sample_rate='Human Review Sampling Rate · %') %}
 {% for k,v in section.current.items() %}

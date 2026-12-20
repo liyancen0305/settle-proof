@@ -82,3 +82,65 @@ def test_exhausted_claim(tmp_path):
     assert execute("it")["state"] == "claimed"
     assert execute("it_peer").code == "CONFLICT"
     assert read(service)["jobs"][0]["assignee"] == "it"
+
+
+@pytest.mark.parametrize(
+    "rate,draw,selected",
+    [(0, 0, False), (1000, 999, True), (1000, 1000, False), (10000, 9999, True)],
+)
+def test_review_before_sampling(tmp_path, monkeypatch, rate, draw, selected):
+    from test_s16_controls import activate, scalar, service, snapshot, start, submit
+
+    monkeypatch.setattr("acme.application.approval.secrets.randbelow", lambda n: draw)
+    s = service(tmp_path)
+    activate(s, pilot="Limited", cohort="S05", sample_rate=rate)
+    item = submit(s, total="500.00", line_items=[dict(item="WidgetA", quantity=1)])
+    facts = start(s, item).snapshot
+    assert facts["agent"]["review_complete"]
+    assert scalar(
+        s, "select max(event_id) from audit_event where action='agent.Reviewer'"
+    ) < scalar(s, "select min(event_id) from audit_event where action='authorize'")
+    assert facts["approval"]["sampled"] is selected
+    assert facts["approval"]["state"] == ("WAIT_AP" if selected else "AUTO_APPROVED")
+    assert scalar(s, "select count(*) from payment_attempt") == 0
+    again = service(tmp_path)
+    assert scalar(again, "select draw from sample") == draw
+    assert snapshot(again, item)["approval"]["sampled"] is selected
+
+
+@pytest.mark.allow_hosts(["127.0.0.1"])
+def test_offline_probe(tmp_path):
+    import httpx
+    from test_s03_intake import service
+    from test_s12_intake import headers
+
+    s = service(tmp_path)
+    calls = []
+
+    def probe(request):
+        calls.append(request)
+        assert not request.content and "Authorization" not in request.headers
+        if len(calls) > 1:
+            raise httpx.ReadTimeout("unavailable")
+        return httpx.Response(200)
+
+    async def verify(c):
+        path = "/api/v1/settings/connection"
+        await c.get("/")
+
+        async def post(key):
+            return await c.post(path, json=dict(confirm="yes"), headers=await headers(c, key))
+
+        await switch(c, "it")
+        assert (await post("no")).status_code == 403
+        s.diagnostic_transport = httpx.MockTransport(probe)
+        first = (await post("first")).json()
+        assert first["success"] and first == (await post("first")).json()
+        assert (await post("second")).json() == dict(
+            status="Timed out", success=first["success"]
+        )
+        await switch(c, "editor")
+        assert (await post("other")).status_code == 403
+
+    run_http(s, verify)
+    assert len(calls) == 2

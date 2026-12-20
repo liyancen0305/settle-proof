@@ -501,6 +501,9 @@ def create_app(service, *, worker=True, approval_demo=False):
                         command_id=opaque(),
                         new_key=opaque,
                         kind="health",
+                        emergency=query(service, current, kind="settings").get("operate")
+                        if "operate" in user["capabilities"]
+                        else None,
                         d=query(service, current, kind="health"),
                     ),
                 ),

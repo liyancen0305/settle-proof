@@ -1,7 +1,10 @@
 import re
+from typing import Literal
 
+import httpx
 from fastapi import Request
 from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, ConfigDict
 
 from acme.adapters.storage import opaque
 from acme.application.controls import Activate, Change, Pause, Resume, Review
@@ -9,7 +12,57 @@ from acme.entrypoints.operations import Payload
 from acme.entrypoints.web import Problem, checked, mutation, query, templates
 
 
+class Confirmation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirm: Literal["yes"]
+
+
 def install(app, s, describe, actors):
+    # This adapter only serves offline workspaces. An injected transport is
+    # restricted to a mock and can never fall through to a network client.
+    def available():
+        return isinstance(getattr(s, "diagnostic_transport", None), httpx.MockTransport)
+
+    probes = {}
+
+    @app.post("/api/v1/settings/connection")
+    async def connection(request: Request):
+        session = app.state.session(request)
+        _, key, form = await mutation(request, session, Confirmation, edit=False)
+        if (
+            app.state.session(request) != session
+            or "technical" not in query(s, session, kind="settings")
+            or not available()
+        ):
+            raise Problem(403)
+        actor = session.actor
+        previous = probes.get(actor, {})
+        if previous.get("key") != key.command_id:
+            success = previous.get("success")
+            try:
+                with httpx.Client(
+                    transport=s.diagnostic_transport,
+                    timeout=5,
+                    trust_env=False,
+                    follow_redirects=False,
+                ) as client:
+                    response = client.get("https://provider.invalid/status")
+                status = (
+                    "Connected (simulation)" if response.status_code == 200 else "Unavailable"
+                )
+                if response.status_code == 200:
+                    success = s._now()
+            except httpx.TimeoutException:
+                status = "Timed out"
+            except httpx.HTTPError:
+                status = "Unavailable"
+            probes[actor] = dict(status=status, success=success, key=key.command_id)
+        return (
+            RedirectResponse("/settings", 303)
+            if form
+            else {k: v for k, v in probes[actor].items() if k != "key"}
+        )
+
     from acme.entrypoints.assessments import install as assessments
 
     assessments(app, s)
@@ -29,6 +82,11 @@ def install(app, s, describe, actors):
             name="settings.html",
             context=dict(
                 d=data,
+                probe=probes.get(session.actor, {}),
+                connection_enabled=available() and "technical" in data,
+                budget=query(s, session, kind="health")["monthly"]
+                if "technical" in data and "inspect_jobs" in describe(session)["capabilities"]
+                else None,
                 user=describe(session),
                 actors=actors,
                 command_id=opaque(),

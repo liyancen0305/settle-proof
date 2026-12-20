@@ -40,6 +40,9 @@ def install(app, s, describe, actors):
                 command_id=opaque(),
                 new_key=opaque,
                 kind=kind,
+                emergency=query(s, current, kind="settings").get("operate")
+                if kind == "health" and "operate" in describe(current)["capabilities"]
+                else None,
                 d=data,
             ),
         )
