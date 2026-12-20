@@ -103,10 +103,14 @@ def begin(db, coord, model, rates, mocked, reserve, size, limit):
         raise ValueError
     call = opaque()
     ctx = coord.ctx
-    coord.required_tokens = size + limit + 1024 if mocked else None
-    budget.reserve(
-        db, ctx.invoice_id, call, size + limit + 1024 if mocked else None, coord.service.limits
-    )
+    minimum = size + limit + 1024
+    ceiling = minimum if mocked else None
+    # Only a bound explicitly attested for this model and experiment can
+    # authorize unmocked attempts. Keep the existing unknown-bound stop.
+    if not mocked and reserve is not None and hasattr(reserve, "token_bound"):
+        ceiling = reserve.token_bound(model, minimum)
+    coord.required_tokens = ceiling
+    budget.reserve(db, ctx.invoice_id, call, ceiling, coord.service.limits)
     if reserve:
         reserve(db, ctx, call, size, limit)
     event = audit(

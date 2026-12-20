@@ -1,0 +1,17 @@
+{
+  "invoice_number": "SYN-2",
+  "vendor": "Synthetic Supply",
+  "currency": "USD",
+  "due_date": "2026-01-05",
+  "total": "500.00",
+  "tax": "0",
+  "discount": "0",
+  "freight": "0",
+  "line_items": [
+    {
+      "item": "GadgetX",
+      "quantity": 20,
+      "unit_price": "25.00"
+    }
+  ]
+}

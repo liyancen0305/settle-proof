@@ -1,0 +1,17 @@
+{
+  "invoice_number": "SYN-3",
+  "vendor": "Synthetic Supply",
+  "currency": "USD",
+  "due_date": "2026-01-05",
+  "total": "15000.00",
+  "tax": "0",
+  "discount": "0",
+  "freight": "0",
+  "line_items": [
+    {
+      "item": "WidgetA",
+      "quantity": 1,
+      "unit_price": "15000.00"
+    }
+  ]
+}

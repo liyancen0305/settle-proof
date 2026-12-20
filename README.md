@@ -154,7 +154,7 @@ Use a disposable output directory in place of the final dot to preview the table
 
 ## Limits and rationale
 
-The local demo trusts the host and synthetic identities. It uses a seeded payee directory, versioned demonstration policy and an initial zero scheduling buffer. Real supplier verification, bank connectivity and production authentication are absent. Pilot comparisons and multi-arm evaluation are later work. No Live experiment, model-quality comparison or savings measurement is claimed.
+The local demo trusts the host and synthetic identities. It uses a seeded payee directory, versioned demonstration policy and an initial zero scheduling buffer. Real supplier verification, bank connectivity and production authentication are absent. The isolated evaluation below compares workflow behavior across arms and pilot settings. No Live experiment, model-quality comparison or savings measurement is claimed.
 
 For authorized Live testing only, the dormant adapter requires server-side `ACME_ENABLE_LIVE=1`, `GROK_MODEL`, `XAI_API_KEY` and `ACME_LIVE_SHA256` matching the approved file. The opt-in command is `python main.py --invoice_path=data/invoices/invoice1.txt --mode=live --isolated-eval`. A real transport has no verified upper bound in this build. Enforcement stops it with BUDGET_HOLD before transmission. No credential is needed for the demo. Never put credentials in arguments. Only an injected HTTP transport was tested. Offline evaluation uses `--mode=offline --isolated-eval` and cannot dispatch.
 
@@ -197,3 +197,23 @@ See the [high-level design](docs/Galatiq-HLD.md), [reviewer guide](docs/Galatiq-
 | [Synthetic · future plan](docs/gallery/synthetic-correction-offline-7d2be3c15ad740d5924d09805e0ce8d7-15.md) | Missing zero | L3 AP then VP, PLANNED | PLANNED · STOCK_OK | Offline | PASS |
 | [Synthetic · due](docs/gallery/synthetic-correction-offline-7d2be3c15ad740d5924d09805e0ce8d7-17.md) | Missing zero | L3 AP then VP, PAID | PAID · STOCK_OK | Offline | PASS |
 <!-- End Acme gallery -->
+
+### Frozen Offline comparison
+
+Run from the project root in a fresh private workspace. Omitting `--manifest` selects the same file.
+
+```bash
+mkdir -p .acme-local
+work=$(mktemp -d .acme-local/compare-XXXXXXXX)
+.venv/bin/python main.py --evaluate --mode offline --workspace "$work" --manifest data/evaluation/manifest.json
+.venv/bin/python -c 'from pathlib import Path
+import sys
+from acme.evaluation.comparison import read_demo
+print(read_demo(Path(sys.argv[1]) / "reports/evaluation"))' "$work"
+```
+
+Open `reports/evaluation/offline/report.md` inside that workspace. A carries prior normalized phase decisions forward. B uses specialized roles. C adds independent review and bounded correction. All three run the shared validation checks. A and B end before review and cannot dispatch. The common policy projection assumes review availability and waits whenever the script needs a human. Only C can reach the disposable bank after actual review and authorization. No case changes an operating workspace.
+
+The default [manifest](data/evaluation/manifest.json) expands the 19 attested official documents and five synthetic trials. Official inventory expectations are partial. The [separate answer key](data/evaluation/labels.json) covers a clean $500 invoice under Limited and Assisted, a stock shortage and an injected preliminary amount. Only non-injected trials with verified decisions enter the matched comparisons. These are Offline workflow checks. No Live model accuracy or business savings can be inferred.
+
+Each invocation prints its generation, manifest fingerprint and archive path. The private POSIX workspace retains complete generations and atomically switches the current report link. See [the evaluation contract](docs/implementation-notes.md#s18-f70f72) for row fields, denominators and the dormant Live guard.

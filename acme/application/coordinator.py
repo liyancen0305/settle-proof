@@ -150,7 +150,7 @@ class Coordinator:
                 )["inventory"]["ref"],
                 policy=self.policy.revision,
                 preliminary=getattr(self.service, "preliminary", {}).get(self.subject)
-                if self.service.app.settings.profile == Profile.SCENARIO
+                if self.service.app.settings.profile in (Profile.SCENARIO, Profile.EVALUATION)
                 else None,
                 mode=self.service.app.settings.mode.value,
                 prompts={r: r + "-v1" for r in c.RESULTS},

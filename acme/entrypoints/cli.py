@@ -27,6 +27,8 @@ def parse_args(argv=None):
     selectors.add_argument("--scenario", choices=SCENARIOS)
     selectors.add_argument("--resume", metavar="INVOICE_ID")
     selectors.add_argument("--serve", action="store_true")
+    selectors.add_argument("--evaluate", action="store_true")
+    parser.add_argument("--manifest", type=Path)
     parser.add_argument("--port", type=int)
     parser.add_argument("--workspace", type=Path)
     parser.add_argument("--mode", choices=list(Mode), type=Mode, default=Mode.OFFLINE)
@@ -41,6 +43,13 @@ def parse_args(argv=None):
     if len(keys) != len(set(keys)) or any(a.endswith("=") or not a.strip() for a in args):
         parser.error("invalid option")
     parsed = parser.parse_args(args)
+    if (
+        parsed.manifest
+        and not parsed.evaluate
+        or parsed.evaluate
+        and (not parsed.workspace or parsed.mode == Mode.REPLAY)
+    ):
+        parser.error("invalid evaluation")
     if (
         parsed.port is not None
         and (not parsed.serve or not 1 <= parsed.port <= 65535)
@@ -68,7 +77,7 @@ def parse_args(argv=None):
         else Profile.SCENARIO
         if parsed.scenario
         else Profile.EVALUATION
-        if parsed.isolated_eval
+        if parsed.isolated_eval or parsed.evaluate
         else Profile.DEMO
     )
     return parsed, Settings(
@@ -173,6 +182,19 @@ def main(argv=None, factory=compose):
         return status
 
     try:
+        if args.evaluate:
+            from acme.evaluation.comparison import DEFAULT, evaluate
+
+            try:
+                emit(
+                    "evaluation",
+                    **evaluate(
+                        args.workspace, args.manifest or DEFAULT, live=args.mode == Mode.LIVE
+                    ),
+                )
+            except (ValueError, OSError, KeyError, TypeError):
+                return fail("INVALID_EVALUATION", 2)
+            return 0
         if args.serve:
             import uvicorn
 

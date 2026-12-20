@@ -145,6 +145,7 @@ def payload(db, p, model):
             "verification",
             "proposal",
             "contested",
+            "prior_phases",
         )
         if k in data
     }

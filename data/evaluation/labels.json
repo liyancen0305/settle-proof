@@ -1,0 +1,82 @@
+{
+  "canary": "score-only-e290cdc9-344e-4498-b866-0618335becad",
+  "answers": {
+    "33b14853649ab2984ffa878c5a7d940975ebd28e38ac8ee615d0c0ebcdeec13a": {
+      "fields": {
+        "amount_minor": 50000,
+        "currency": "USD"
+      },
+      "findings": [],
+      "actions": [
+        "recommend_approval"
+      ],
+      "level": 1,
+      "system": "PAID",
+      "severity": "low",
+      "bank": true,
+      "choices": {
+        "Approval": [
+          "recommend_approval"
+        ],
+        "Reviewer.get_invoice_source": [
+          "get_invoice_source"
+        ]
+      },
+      "blockers": [],
+      "manual": {
+        "system": "WAIT_AP",
+        "bank": false
+      }
+    },
+    "fc1e73631461a55abfba87b29e955d14ff47abb83d941a3bd02deea9bde3a650": {
+      "fields": {
+        "amount_minor": 50000,
+        "currency": "USD"
+      },
+      "findings": [
+        "STOCK_SHORT"
+      ],
+      "actions": [
+        "hold"
+      ],
+      "level": null,
+      "system": "hold",
+      "severity": "high",
+      "bank": false,
+      "choices": {
+        "Validation": [
+          "stop"
+        ],
+        "Validation.lookup_inventory": [
+          "lookup_inventory"
+        ]
+      },
+      "blockers": [
+        "STOCK_SHORT"
+      ]
+    },
+    "f60446b4c44daa08c55202c5ab55d903c59ac25ebf79ba0261129c6c9bd6b6de": {
+      "fields": {
+        "amount_minor": 1500000,
+        "currency": "USD"
+      },
+      "findings": [],
+      "actions": [
+        "recommend_approval"
+      ],
+      "level": 3,
+      "system": "WAIT_AP",
+      "severity": "critical",
+      "bank": false,
+      "choices": {
+        "Approval": [
+          "recommend_approval"
+        ],
+        "Reviewer.get_invoice_source": [
+          "get_invoice_source"
+        ]
+      },
+      "blockers": []
+    }
+  }
+}

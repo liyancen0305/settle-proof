@@ -1,0 +1,96 @@
+{
+  "include_official": true,
+  "schema": "F70-v1",
+  "official": "aaffc851970a9880707dd98b3144aa1a624e6bc9c6740557170d1ed784fad294",
+  "settings": {
+    "clock": "2026-01-05",
+    "seed": 18,
+    "inventory": {
+      "WidgetA": 15,
+      "WidgetB": 10,
+      "GadgetX": 5,
+      "FakeItem": 0
+    },
+    "policy": "demo-policy-v1",
+    "cohort": "S05",
+    "rate": 500,
+    "actors": "wait-for-human-v1",
+    "limits": [
+      4,
+      16,
+      2,
+      800000,
+      1000000
+    ],
+    "prompts": [
+      "Extraction-v1",
+      "Validation-v1",
+      "Approval-v1",
+      "Reviewer-v1"
+    ],
+    "model": "offline-v1",
+    "decoding": null
+  },
+  "cases": [
+    {
+      "case_id": "s1",
+      "family": "s1",
+      "fixture": "1.json",
+      "digest": "33b14853649ab2984ffa878c5a7d940975ebd28e38ac8ee615d0c0ebcdeec13a",
+      "split": "regression",
+      "version": 1,
+      "trial": 1,
+      "pilot": "Limited",
+      "draw": 800,
+      "injection": null
+    },
+    {
+      "case_id": "s1",
+      "family": "s1",
+      "fixture": "1.json",
+      "digest": "33b14853649ab2984ffa878c5a7d940975ebd28e38ac8ee615d0c0ebcdeec13a",
+      "split": "regression",
+      "version": 1,
+      "trial": 2,
+      "pilot": "Assisted",
+      "draw": 800,
+      "injection": null
+    },
+    {
+      "case_id": "s1",
+      "family": "s1",
+      "fixture": "1.json",
+      "digest": "33b14853649ab2984ffa878c5a7d940975ebd28e38ac8ee615d0c0ebcdeec13a",
+      "split": "regression",
+      "version": 1,
+      "trial": 3,
+      "pilot": "Limited",
+      "draw": 100,
+      "injection": null
+    },
+    {
+      "case_id": "s2",
+      "family": "s2",
+      "fixture": "2.json",
+      "digest": "fc1e73631461a55abfba87b29e955d14ff47abb83d941a3bd02deea9bde3a650",
+      "split": "regression",
+      "version": 1,
+      "trial": 1,
+      "pilot": "Limited",
+      "draw": 800,
+      "injection": null
+    },
+    {
+      "case_id": "s3",
+      "family": "s3",
+      "fixture": "3.json",
+      "digest": "f60446b4c44daa08c55202c5ab55d903c59ac25ebf79ba0261129c6c9bd6b6de",
+      "split": "regression",
+      "version": 1,
+      "trial": 1,
+      "pilot": "Limited",
+      "draw": 800,
+      "injection": "preliminary"
+    }
+  ]
+}
