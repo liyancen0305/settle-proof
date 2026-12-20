@@ -28,13 +28,20 @@ def install(app, service, describe, actors):
             "as_of",
             "bucket",
             "days",
+            "start",
+            "end",
             "measure",
             "cursor",
             "limit",
             "cutoff",
         }:
             raise Problem(422)
-        result = query(service, current, kind=request.url.path.split("/")[-1], **dict(params))
+        result = query(
+            service,
+            current,
+            kind=request.url.path.split("/")[-1],
+            **{k: v for k, v in params.items() if v or request.url.path.startswith("/api")},
+        )
         if request.url.path.startswith("/api"):
             return result
         return render(request, current, "metrics.html", brief=result)

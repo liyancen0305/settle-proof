@@ -23,6 +23,8 @@ class Window(BaseModel):
     download: bool = False
     as_of: datetime | None = None
     week: date | None = None
+    start: date | None = None
+    end: date | None = None
     measure: str | None = Field(None, max_length=20)
     days: int = Field(30, ge=1, le=366)
     cutoff: int = Field(2**63 - 1, ge=0, lt=2**63)
@@ -332,10 +334,24 @@ def report(s, actor, scope, filters, cid):
             raise ValueError
         if q.week and (q.kind != "brief" or not 1900 <= q.week.year <= 2200):
             raise ValueError
+        if q.start or q.end:
+            if (
+                not q.start
+                or not q.end
+                or q.kind != "metrics"
+                or q.start > q.end
+                or q.end > today
+                or q.start.year < 1900
+                or (q.end - q.start).days >= 366
+            ):
+                raise ValueError
         start, end = (
             week_bounds(q.week or today, zone)
             if q.kind == "brief"
-            else (instant - timedelta(days=q.days), instant + timedelta(microseconds=1))
+            else (
+                midnight(q.start or today - DAY * (q.days - 1), zone),
+                midnight((q.end or today) + DAY, zone),
+            )
         )
         finance = role == "CFO" and allowed(db, actor, "finance", "*", now)
         if q.kind == "brief" and not finance:
@@ -536,6 +552,16 @@ def report(s, actor, scope, filters, cid):
                     "*" in scopes,
                     evidence,
                 )
+            )
+            from acme.projections.dashboard import dashboard
+
+            dashboard(
+                result,
+                histories,
+                rows,
+                cohort,
+                zone,
+                s.app.settings.business_calendar or s.app.settings.holidays,
             )
             filter_measures(result, q.measure)
         if role != "IT":

@@ -247,6 +247,7 @@ def metrics(
         by = Counter()
         backlog = []
         completed = set()
+        pending = set()
         for i, kind, opened, closed, opening, closing, closer, action in db.execute("""
             select t.subject,t.kind,t.opened,t.closed,o.event_id,c.event_id,e.actor_id,e.action
             from task t left join task_transition o on t.task_id=o.task_id and o.phase='opened'
@@ -264,6 +265,7 @@ def metrics(
                     by[staff or "System or unattributed"] += 1
                     completed.add(i)
             else:
+                pending.add(i)
                 backlog.append(
                     dict(
                         task=kind,
@@ -304,6 +306,7 @@ def metrics(
             completed_by_staff=dict(by),
             distinct_completed_invoices=len(completed),
             backlog=backlog,
+            pending_invoices=len(pending),
             rework_entries=sum(
                 e.get("rework", False) and e["source_id"] not in replaced for e in entries
             ),
