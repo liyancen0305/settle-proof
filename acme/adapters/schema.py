@@ -1,0 +1,124 @@
+"""Application schema following workspace identity. Each statement runs inside the migration transaction."""
+
+from acme.domain.records import Intake, Payment, Workflow
+
+
+def labels(enum):
+    return tuple(x.value for x in enum)
+
+
+VERSION = "foreign key(invoice_id,version) references invoice_version(invoice_id,version)"
+SUBJECT = "invoice_id text not null, version integer not null"
+EVIDENCE = "references evidence(invoice_id,version,evidence_id)"
+
+APP = f"""
+create table actor(actor_id text primary key, role text not null, kind text not null) strict;
+create table grant_record(grant_id text not null, revision integer not null check(revision>0),
+ actor_id text not null references actor, capability text not null, scope text not null,
+ valid_from text not null, valid_until text check(valid_until>valid_from), primary key(grant_id,revision)) strict;
+create table revocation(grant_id text not null, revision integer not null, recorded_at text not null,
+ reason text not null, primary key(grant_id,revision), foreign key(grant_id,revision) references grant_record) strict;
+create table policy_revision(revision text primary key, facts text not null check(json_valid(facts))) strict;
+create table obligation_control(canonical_id text primary key, policy text not null references policy_revision,
+ pending text not null default '[]' check(json_valid(pending))) strict;
+create table document(document_id text primary key,digest text not null unique,storage_key text not null unique,
+ media_type text not null,size_bytes integer not null check(size_bytes>=0)) strict;
+create table upload_item(item_id text primary key,batch_id text not null,ordinal integer not null,
+ name text not null,document_id text references document,outcome text not null check(outcome in {labels(Intake)}),
+ reason text,invoice_id text references invoice, unique(batch_id,ordinal)) strict;
+create table invoice(invoice_id text primary key,canonical_id text not null references obligation_control,
+ current_version integer not null,row_version integer not null check(row_version>=0),
+ workflow text not null check(workflow in {labels(Workflow)}),received_at text not null,
+ unique(invoice_id,canonical_id),foreign key(invoice_id,current_version) references invoice_version
+ deferrable initially deferred) strict;
+create table invoice_version({SUBJECT} check(version>0),document_id text not null references document,
+ state text not null default 'DRAFT' check(state in ('DRAFT','SEALED')),
+ supplier_id text,supplier text,invoice_number text,amount_minor integer,currency text check(currency='USD'),
+ issue_date text,due_date text,created_by text not null references actor,reason text not null,
+ prior_version integer, primary key(invoice_id,version),foreign key(invoice_id) references invoice,
+ check((version=1 and prior_version is null) or (version>1 and prior_version is version-1)),
+ foreign key(invoice_id,prior_version) references invoice_version) strict;
+create index vendor_number on invoice_version(lower(trim(supplier)),lower(trim(invoice_number)));
+create table line_item({SUBJECT},ordinal integer not null,item text not null,quantity integer not null,
+ unit_price_minor integer,primary key(invoice_id,version,ordinal),{VERSION}) strict;
+create table editor_exclusion(canonical_id text not null references obligation_control,
+ actor_id text not null references actor,primary key(canonical_id,actor_id)) strict;
+create table run(run_id text primary key,{SUBJECT}, owner text not null,generation integer not null check(generation>0),
+ checkpoint integer not null default 0 check(checkpoint>=0),unique(invoice_id,version,run_id),{VERSION}) strict;
+create table stage_result(run_id text not null references run, checkpoint integer not null,stage text not null,
+ pass_number integer not null check(pass_number>0),result text not null check(json_valid(result)),
+ primary key(run_id,checkpoint),unique(run_id,stage,pass_number)) strict;
+create table evidence(evidence_id text primary key,{SUBJECT},locator text not null check(json_valid(locator)
+ and json_extract(locator,'$.kind') is not null and json_extract(locator,'$.kind') in ('TXT','CSV','PDF','JSON')),
+ origin text not null check(origin in ('Synthetic','Case Provided','Assumption')),
+ method text check(method in ('Measured','Estimated')), snapshot text not null,normalized text,
+ source_status text not null check(source_status='UNTRUSTED'),run_id text,pass_number integer check(pass_number>0),
+ prior_id text,check(run_id is null or pass_number is not null),check(prior_id is not evidence_id),
+ unique(invoice_id,version,evidence_id),{VERSION},foreign key(invoice_id,version,run_id) references run(invoice_id,version,run_id),
+ foreign key(invoice_id,version,prior_id) {EVIDENCE}) strict;
+create table field_observation(observation_id text primary key,{SUBJECT},field_path text not null,
+ pass_number integer not null check(pass_number>0),proposed_id text not null,accepted_id text,{VERSION},
+ foreign key(invoice_id,version,proposed_id) {EVIDENCE},foreign key(invoice_id,version,accepted_id) {EVIDENCE}) strict;
+create table finding(finding_id text primary key,{SUBJECT},code text not null,severity text not null,
+ blocking integer not null check(blocking in (0,1)),evidence_id text, active integer not null default 1,
+ disposition text,unique(invoice_id,version,finding_id),{VERSION},foreign key(invoice_id,version,evidence_id) {EVIDENCE}) strict;
+create index open_blockers on finding(invoice_id,version) where active=1 and blocking=1;
+create table security_occurrence(occurrence_id text primary key,{SUBJECT},finding_id text not null,
+ evidence_id text not null,digest text not null,start integer not null check(start>=0),end integer not null check(end>start),
+ reason text not null,foreign key(invoice_id,version,finding_id) references finding(invoice_id,version,finding_id),
+ foreign key(invoice_id,version,evidence_id) {EVIDENCE},unique(finding_id,invoice_id,version,evidence_id,digest,start,end,reason)) strict;
+create table payment(payment_id text primary key,{SUBJECT},canonical_id text not null,amount_minor integer not null check(amount_minor>0),
+ currency text not null check(currency='USD'),payee_id text not null,account_ref text not null,
+ schedule_revision integer not null check(schedule_revision>0),state text not null check(state in {labels(Payment)}),
+ bank_reference text,{VERSION},foreign key(invoice_id,canonical_id) references invoice(invoice_id,canonical_id)) strict;
+create table payment_attempt(attempt_id text primary key,payment_id text not null references payment,
+ attempt_number integer not null check(attempt_number>0),observation text not null,recorded_at text not null) strict;
+create table snapshot(ref text primary key,invoice_id text,version integer,facts text not null check(json_valid(facts)),check((invoice_id is null)=(version is null)),{VERSION}) strict;
+create table audit_event(event_id integer primary key autoincrement,recorded_at text not null,
+ entity text not null,subject text not null,invoice_id text,version integer,actor_kind text not null,
+ actor_id text not null references actor,action text not null,reason text not null,correlation_id text not null,
+ command_id text not null,run_id text,policy text not null references policy_revision,
+ before_ref text references snapshot,after_ref text not null references snapshot,mode text not null,
+ provenance text not null,sensitivity text not null,{VERSION},
+ foreign key(invoice_id,version,run_id) references run(invoice_id,version,run_id)) strict;
+create index history on audit_event(invoice_id,version,event_id);
+create table command_result(actor_id text not null references actor,command_id text not null,
+ fingerprint text not null,result_ref text not null references snapshot,event_id integer not null references audit_event,
+ primary key(actor_id,command_id)) strict;
+create table denial(correlation_id text primary key,actor_id text references actor,recorded_at text not null,code text not null) strict;
+"""
+
+
+def prohibit(table, operation, condition="1"):
+    return f"""create trigger protect_{table}_{operation.split()[0]} before {operation} on {table}
+ when {condition} begin select raise(abort,'immutable record'); end;
+"""
+
+
+for table in "actor document grant_record revocation policy_revision editor_exclusion evidence field_observation security_occurrence stage_result snapshot command_result audit_event denial payment_attempt".split():
+    APP += prohibit(table, "update") + prohibit(table, "delete")
+
+sealed = "exists(select 1 from invoice_version where invoice_id={0}.invoice_id and version={0}.version and state='SEALED')"
+APP += prohibit("invoice_version", "delete")
+APP += prohibit(
+    "invoice_version",
+    "update",
+    "old.state='SEALED' or old.invoice_id<>new.invoice_id or old.version<>new.version or old.document_id<>new.document_id",
+)
+APP += prohibit("invoice_version", "insert", "new.state<>'DRAFT'")
+APP += prohibit("line_item", "insert", sealed.format("new"))
+APP += prohibit("line_item", "delete", sealed.format("old"))
+APP += prohibit("line_item", "update", sealed.format("old") + " or " + sealed.format("new"))
+APP += prohibit("field_observation", "insert", sealed.format("new"))
+APP += prohibit(
+    "payment",
+    "update of payment_id,invoice_id,version,canonical_id,amount_minor,currency,payee_id,account_ref",
+)
+APP += prohibit("payment", "delete")
+
+APP += prohibit("finding", "delete")
+APP += prohibit(
+    "finding", "update of finding_id,invoice_id,version,code,severity,blocking,evidence_id"
+)
+APP += prohibit("invoice", "update of invoice_id,canonical_id")
+APP += prohibit("invoice", "delete")

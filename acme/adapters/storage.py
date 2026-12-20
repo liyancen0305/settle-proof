@@ -1,0 +1,211 @@
+import fcntl
+import json
+import sqlite3
+from contextlib import closing, contextmanager
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from time import monotonic, sleep
+from uuid import uuid4
+
+from acme.adapters.schema import APP, prohibit
+
+FIXTURES = {
+    "editor": ("AP", "read evidence edit verify contact approve_ap"),
+    "approver": ("AP", "read evidence approve_ap"),
+    "manager": ("AP Manager", "read evidence edit verify contact exception schedule"),
+    "vp": ("VP", "read evidence approve_vp"),
+    "it": ("IT", "recover inspect_jobs query_bank"),
+    "cfo": ("CFO", "read finance"),
+    "auditor": ("Auditor", "read evidence audit"),
+}
+BASE = (
+    """
+create table workspace(workspace_id text primary key,store text not null,mode text not null) strict;
+"""
+    + prohibit("workspace", "update")
+    + prohibit("workspace", "delete")
+)
+MIGRATIONS = {"app": (BASE, APP), "bank": (BASE,), "inventory": (BASE,)}
+
+
+def opaque():
+    return uuid4().hex
+
+
+def seed(db, policy):
+    db.execute(
+        "insert into policy_revision values(?,?)", (policy.revision, json.dumps(asdict(policy)))
+    )
+    for actor, (role, capabilities) in FIXTURES.items():
+        db.execute("insert into actor values(?,?,'Synthetic')", (actor, role))
+        for cap in capabilities.split():
+            db.execute(
+                "insert into grant_record values(?,1,?,?,'*','0001-01-01T00:00:00+00:00',null)",
+                (opaque(), actor, cap),
+            )
+
+
+def script(db, sql):
+    # executescript would implicitly commit before DDL.
+    statement = ""
+    for char in sql:
+        statement += char
+        if char == ";" and sqlite3.complete_statement(statement):
+            db.execute(statement)
+            statement = ""
+    if statement.strip():
+        raise ValueError("incomplete migration")
+
+
+@dataclass(frozen=True)
+class Stores:
+    root: Path
+
+    @contextmanager
+    def lock(self, timeout=3):
+        path = self.root / ".eligibility.lock"
+        if path.is_symlink():
+            raise ValueError("unsafe lock")
+        with path.open("ab") as stream:
+            deadline = monotonic() + timeout
+            while True:
+                try:
+                    fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if monotonic() >= deadline:
+                        raise TimeoutError from None
+                    sleep(0.01)
+            yield
+
+    @contextmanager
+    def connect(self, name="app", *, create=False):
+        if name not in MIGRATIONS:
+            raise ValueError("unknown store")
+        path = self.root / f"{name}.db"
+        if path.is_symlink():
+            raise ValueError("unsafe database")
+        with closing(
+            sqlite3.connect(
+                path.as_uri() + ("?mode=rwc" if create else "?mode=rw"),
+                uri=True,
+                timeout=2,
+                isolation_level=None,
+            )
+        ) as db:
+            db.row_factory = sqlite3.Row
+            db.execute("pragma foreign_keys=on")
+            db.execute("pragma recursive_triggers=on")
+            if db.execute("pragma foreign_keys").fetchone()[0] != 1:
+                raise RuntimeError("foreign keys unavailable")
+            yield db
+
+    @contextmanager
+    def write(self):
+        with self.lock(), self.connect() as db, db:
+            db.execute("begin immediate")
+            yield db
+
+    def migrate(self, settings):
+        identity = None
+        with self.lock():
+            marker = self.root / ".stores-ready"
+            if marker.is_symlink():
+                raise ValueError("unsafe workspace marker")
+            initialized = marker.exists()
+            if initialized:
+                identity = marker.read_text()
+                if not identity or any(
+                    not (self.root / f"{name}.db").is_file() for name in MIGRATIONS
+                ):
+                    raise ValueError("incomplete workspace")
+            for name, migrations in MIGRATIONS.items():
+                with self.connect(name, create=not initialized) as db:
+                    if initialized and not db.execute("pragma user_version").fetchone()[0]:
+                        raise ValueError("uninitialized store")
+                    with db:
+                        db.execute("begin immediate")
+                        db.execute(
+                            "create table if not exists migration(version integer primary key) strict"
+                        )
+                        history = [
+                            r[0]
+                            for r in db.execute(
+                                "select version from migration order by version"
+                            )
+                        ]
+                        if (
+                            history != list(range(1, len(history) + 1))
+                            or len(history) > len(migrations)
+                            or db.execute("pragma user_version").fetchone()[0] != len(history)
+                        ):
+                            raise ValueError("unsupported schema")
+                    if history:
+                        row = db.execute("select * from workspace").fetchone()
+                        if (
+                            not row
+                            or row["mode"] != settings.mode
+                            or row["store"] != name
+                            or identity
+                            and identity != row["workspace_id"]
+                        ):
+                            raise ValueError("workspace mismatch")
+                        identity = row["workspace_id"]
+                    for version, sql in enumerate(migrations[len(history) :], len(history) + 1):
+                        with db:
+                            db.execute("begin immediate")
+                            script(db, sql)
+                            if version == 1:
+                                identity = identity or opaque()
+                                db.execute(
+                                    "insert into workspace values(?,?,?)",
+                                    (identity, name, settings.mode),
+                                )
+                            if version == 2 and name == "app":
+                                seed(db, settings.policy)
+                            db.execute("insert into migration values(?)", (version,))
+                            db.execute(f"pragma user_version={version}")
+            if not initialized:
+                with marker.open("x") as output:
+                    output.write(identity)
+        return identity
+
+
+class Stale(Exception):
+    pass
+
+
+def advance(db, step, result):
+    changed = db.execute(
+        """update run set checkpoint=checkpoint+1 where invoice_id=:invoice_id and version=:version
+    and run_id=:run_id and owner=:owner and generation=:generation and checkpoint=:expected
+    and exists(select 1 from invoice where invoice_id=:invoice_id and current_version=:version)""",
+        step.model_dump(),
+    )
+    if changed.rowcount != 1:
+        raise Stale
+    db.execute(
+        "insert into stage_result values(?,?,?,?,?)",
+        (
+            step.run_id,
+            step.expected + 1,
+            step.stage,
+            step.pass_number,
+            json.dumps(result, allow_nan=False),
+        ),
+    )
+
+
+def append_record(db, record):
+    from acme.domain.records import Evidence, Finding, Observation
+
+    table = {Evidence: "evidence", Observation: "field_observation", Finding: "finding"}[
+        type(record)
+    ]
+    values = type(record).model_validate(record).model_dump()
+    if table == "evidence":
+        values["locator"] = record.locator.model_dump_json()
+    db.execute(
+        f"insert into {table} ({','.join(values)}) values ({','.join('?' for _ in values)})",
+        tuple(values.values()),
+    )

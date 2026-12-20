@@ -1,0 +1,299 @@
+import json
+import sqlite3
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC
+from hashlib import sha256
+
+from pydantic import Field, ValidationError
+
+from acme.adapters.storage import Stale, Stores, advance, opaque
+from acme.application.bootstrap import Mode, Settings, bootstrap
+from acme.domain.records import NOT_CREATED, Checkpoint, Key, Record, Subject
+
+
+class Command(Subject):
+    kind: Key
+    reason: Key
+
+
+class Request(Record):
+    command_id: Key
+    expected_revision: int = Field(ge=0, lt=2**63 - 1)
+
+
+class Filters(Record):
+    version: int = Field(gt=0, lt=2**63)
+    cutoff: int | None = Field(default=None, ge=0, lt=2**63)
+
+
+@dataclass(frozen=True)
+class Handler:
+    model: type[Command]
+    capability: str
+    apply: Callable[[sqlite3.Connection, Command, str], Checkpoint | None]
+
+
+@dataclass(frozen=True)
+class Result:
+    ref: str
+    event_id: int
+    snapshot: dict
+
+
+@dataclass(frozen=True)
+class Error:
+    code: str
+    retry_class: str
+    explanation: str
+    correlation_id: str
+    next_action: str
+
+
+ERRORS = {
+    "DENIED": ("never", "Access denied", "Check current permissions"),
+    "INVALID": ("never", "Invalid request", "Check the request fields"),
+    "CONFLICT": ("never", "Command key already used", "Check prior submission"),
+    "STALE": ("refresh", "Revision or checkpoint changed", "Reload and review"),
+    "UNAVAILABLE": ("retry", "Transaction unavailable", "Retry with the same key"),
+    "MISSING": ("never", "No snapshot at this cutoff", "Check the selection"),
+    "REJECTED": ("never", "Change violates a record constraint", "Review current facts"),
+}
+
+
+def error(code, correlation):
+    retry, message, action = ERRORS[code]
+    return Error(code, retry, message, correlation, action)
+
+
+def allowed(db, actor, capability, subject, now):
+    if not actor:
+        return False
+    if (
+        capability in ("approve_ap", "approve_vp")
+        and db.execute(
+            """select 1 from editor_exclusion join invoice using(canonical_id)
+        where invoice_id=? and actor_id=?""",
+            (subject, actor),
+        ).fetchone()
+    ):
+        return False
+    return bool(
+        db.execute(
+            """select 1 from grant_record g where actor_id=? and capability=? and scope in ('*',?)
+        and valid_from<=? and (valid_until is null or valid_until>?)
+        and not exists(select 1 from revocation r where r.grant_id=g.grant_id and r.revision=g.revision)
+        and not exists(select 1 from grant_record newer where newer.grant_id=g.grant_id
+        and newer.revision>g.revision and newer.valid_from<=?)""",
+            (actor, capability, subject, now, now, now),
+        ).fetchone()
+    )
+
+
+def freeze(db, invoice_id):
+    row = db.execute(
+        """select i.invoice_id,v.version,i.row_version,i.workflow,v.state,v.amount_minor,v.currency,
+        v.invoice_number,v.due_date,v.issue_date,v.supplier_id,v.supplier,v.document_id,p.state payment
+        from invoice i join invoice_version v on i.invoice_id=v.invoice_id and i.current_version=v.version
+        left join payment p on p.invoice_id=i.invoice_id and p.version=v.version where i.invoice_id=?""",
+        (invoice_id,),
+    ).fetchone()
+    if not row:
+        raise Stale
+    facts = dict(row)
+    facts["payment"] = facts["payment"] or NOT_CREATED
+    facts["lines"] = [
+        dict(line)
+        for line in db.execute(
+            "select ordinal,item,quantity,unit_price_minor from line_item where invoice_id=? and version=? order by ordinal",
+            (invoice_id, row["version"]),
+        )
+    ]
+    facts["observations"] = [
+        r[0]
+        for r in db.execute(
+            "select observation_id from field_observation where invoice_id=? and version=? order by rowid",
+            (invoice_id, row["version"]),
+        )
+    ]
+    ref = opaque()
+    db.execute(
+        "insert into snapshot values(?,?,?,?)",
+        (ref, invoice_id, row["version"], json.dumps(facts)),
+    )
+    return ref
+
+
+def project(db, actor, now, ref, event):
+    facts = json.loads(
+        db.execute("select facts from snapshot where ref=?", (ref,)).fetchone()[0]
+    )
+    if not allowed(db, actor, "evidence", facts["invoice_id"], now):
+        del facts["observations"], facts["document_id"], facts["lines"]
+    return Result(ref, event, facts)
+
+
+def compose(settings=None, clock=None, *, repository=Stores, handlers=None):
+    settings = settings or Settings()
+    app = bootstrap(settings, clock)
+    stores = repository(app.root)
+    return Service(app, stores, stores.migrate(settings), dict(handlers or {}))
+
+
+class Service:
+    def __init__(self, app, stores, workspace_id, handlers):
+        self.app = app
+        self.stores = stores
+        self.workspace_id = workspace_id
+        self._handlers = handlers
+        self._sessions = {}
+
+    def fixture(self, actor):
+        """Trusted local composition only. Never pass client-supplied IDs here."""
+        with self.stores.connect() as db:
+            if not db.execute("select 1 from actor where actor_id=?", (actor,)).fetchone():
+                raise ValueError("unknown fixture")
+        principal = object()
+        self._sessions[principal] = actor
+        return principal
+
+    def _now(self):
+        return self.app.clock.now().astimezone(UTC).isoformat()
+
+    def _deny(self, db, actor, cid):
+        db.execute("insert into denial values(?,?,?,?)", (cid, actor, self._now(), "DENIED"))
+        return error("DENIED", cid)
+
+    def execute(self, principal, command, expected_revision, command_id):
+        cid = opaque()
+        try:
+            actor = self._sessions.get(principal)
+            data = (
+                command.model_dump(mode="python") if isinstance(command, Command) else command
+            )
+            if (
+                type(data) is not dict
+                or data.get("kind") not in self._handlers
+                or self.app.settings.mode != Mode.OFFLINE
+            ):
+                return error("INVALID", cid)
+            handler = self._handlers[data["kind"]]
+            cmd = handler.model.model_validate(data)
+            request = Request(command_id=command_id, expected_revision=expected_revision)
+            fingerprint = sha256(
+                json.dumps(
+                    [
+                        handler.capability,
+                        cmd.model_dump(mode="json"),
+                        request.expected_revision,
+                    ],
+                    sort_keys=True,
+                    separators=(",", ":"),
+                    allow_nan=False,
+                ).encode()
+            ).hexdigest()
+            scope = cmd.invoice_id
+
+            def authorized(db, now):
+                return all(
+                    allowed(db, actor, cap, scope, now) for cap in ("read", handler.capability)
+                )
+
+            with self.stores.connect() as db:
+                permitted = authorized(db, self._now())
+            with self.stores.write() as db:
+                now = self._now()
+                if not permitted or not authorized(db, now):
+                    return self._deny(db, actor, cid)
+                prior = db.execute(
+                    "select * from command_result where actor_id=? and command_id=?",
+                    (actor, command_id),
+                ).fetchone()
+                if prior:
+                    if prior["fingerprint"] != fingerprint:
+                        return error("CONFLICT", cid)
+                    return project(db, actor, now, prior["result_ref"], prior["event_id"])
+                before = freeze(db, scope)
+                changed = db.execute(
+                    "update invoice set row_version=row_version+1 where invoice_id=? and current_version=? and row_version=?",
+                    (scope, cmd.version, expected_revision),
+                )
+                if changed.rowcount != 1:
+                    raise Stale
+                step = handler.apply(db, cmd, actor)
+                if handler.capability == "edit":
+                    db.execute(
+                        """insert into editor_exclusion select canonical_id,? from invoice where invoice_id=?
+                      on conflict do nothing""",
+                        (actor, scope),
+                    )
+                if step is not None:
+                    step = Checkpoint.model_validate(step)
+                    if (step.invoice_id, step.version) != (scope, cmd.version):
+                        raise Stale
+                    advance(db, step, {"command": command_id})
+                after = freeze(db, scope)
+                resulting_version = db.execute(
+                    "select current_version from invoice where invoice_id=?", (scope,)
+                ).fetchone()[0]
+                event = db.execute(
+                    """insert into audit_event(recorded_at,entity,subject,invoice_id,version,actor_kind,actor_id,
+                 action,reason,correlation_id,command_id,run_id,policy,before_ref,after_ref,mode,provenance,sensitivity)
+                 values(?,'invoice',?,?,?,'Synthetic',?,?,?,?,?,?,?,?,?,?,'Synthetic','internal')""",
+                    (
+                        now,
+                        scope,
+                        scope,
+                        resulting_version,
+                        actor,
+                        cmd.kind,
+                        cmd.reason,
+                        cid,
+                        command_id,
+                        step.run_id if step else None,
+                        self.app.settings.policy.revision,
+                        before,
+                        after,
+                        self.app.settings.mode,
+                    ),
+                ).lastrowid
+                db.execute(
+                    "insert into command_result values(?,?,?,?,?)",
+                    (actor, command_id, fingerprint, after, event),
+                )
+                return project(db, actor, now, after, event)
+        except Stale:
+            return error("STALE", cid)
+        except (ValidationError, TypeError, ValueError, OverflowError):
+            return error("INVALID", cid)
+        except sqlite3.IntegrityError:
+            return error("REJECTED", cid)
+        except (sqlite3.Error, OSError):
+            return error("UNAVAILABLE", cid)
+
+    def query(self, principal, scope, filters):
+        cid = opaque()
+        try:
+            actor = self._sessions.get(principal)
+            selected = Filters.model_validate(filters)
+            Subject(invoice_id=scope, version=selected.version)
+            with self.stores.connect() as db, db:
+                db.execute("begin")
+                now = self._now()
+                if allowed(db, actor, "read", scope, now):
+                    event = db.execute(
+                        """select after_ref,event_id from audit_event where invoice_id=? and version=?
+                     and event_id<=? order by event_id desc limit 1""",
+                        (
+                            scope,
+                            selected.version,
+                            selected.cutoff if selected.cutoff is not None else 2**63 - 1,
+                        ),
+                    ).fetchone()
+                    return project(db, actor, now, *event) if event else error("MISSING", cid)
+            with self.stores.write() as db:
+                return self._deny(db, actor, cid)
+        except (TypeError, ValueError):
+            return error("INVALID", cid)
+        except (sqlite3.Error, OSError):
+            return error("UNAVAILABLE", cid)
