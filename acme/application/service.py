@@ -181,6 +181,10 @@ def project(db, actor, now, ref, event):
         from acme.application.validation import report
 
         facts["validation"] = report(db, facts["validation_ref"]).model_dump(mode="json")
+        if db.execute("select mode from workspace").fetchone()[0] == "live":
+            from acme.application.usage import summary
+
+            facts["usage"] = summary(db, facts["invoice_id"], facts["version"], event)
     return Result(ref, event, facts)
 
 
@@ -191,18 +195,29 @@ def compose(
     repository=Stores,
     handlers=None,
     model: ModelPort | None = None,
+    live_config=None,
+    transport=None,
 ):
     settings = settings or Settings()
     app = bootstrap(settings, clock)
-    return _compose(app, repository, handlers, model)
+    return _compose(app, repository, handlers, model, live_config, transport)
 
 
-def _compose(app, repository=Stores, handlers=None, model=None):
+def _compose(
+    app, repository=Stores, handlers=None, model=None, live_config=None, transport=None
+):
     settings = app.settings
     stores = repository(app.root)
     service = Service(app, stores, stores.migrate(settings), dict(handlers or {}))
     from acme.agents.offline import Offline
 
+    if settings.mode == Mode.LIVE:
+        from acme.adapters.grok import Grok
+
+        if model is not None:
+            raise ValueError("Live requires the provider adapter")
+        service.model = Grok(live_config, transport)
+        return service
     service.model = Offline() if model is None and settings.mode == Mode.OFFLINE else model
     return service
 
@@ -237,7 +252,7 @@ class Service:
             actor = self._sessions.get(principal)
             from acme.application import coordinator, intake
 
-            if self.app.settings.mode == Mode.OFFLINE and (
+            if self.app.settings.mode in (Mode.OFFLINE, Mode.LIVE) and (
                 isinstance(command, coordinator.AgentTurn)
                 or isinstance(command, dict)
                 and command.get("kind") == "agent_turn"
@@ -248,7 +263,7 @@ class Service:
                     )
                 except intake.MissingSource:
                     return error("SOURCE_MISSING", cid)
-            if self.app.settings.mode == Mode.OFFLINE and (
+            if self.app.settings.mode in (Mode.OFFLINE, Mode.LIVE) and (
                 isinstance(command, (intake.Upload, intake.Classify))
                 or isinstance(command, dict)
                 and command.get("kind") == "classify"

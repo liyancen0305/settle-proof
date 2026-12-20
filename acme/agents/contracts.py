@@ -32,7 +32,7 @@ class RunContext(Subject):
     policy: Key
     prompts: dict[Role, Key]
     workflow: str = "workflow-v1"
-    mode: Literal["offline"] = "offline"
+    mode: Literal["offline", "live"] = "offline"
     pilot: str = "demo"
     arm: str = "four-role"
     role_limit: int = 4

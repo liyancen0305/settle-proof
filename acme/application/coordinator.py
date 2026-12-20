@@ -7,6 +7,7 @@ from typing import Literal
 
 from pydantic import ValidationError
 
+from acme.adapters.grok import ConfigurationError, Grok
 from acme.adapters.storage import Stale, advance, opaque
 from acme.agents import contracts as c
 from acme.application import review
@@ -122,6 +123,7 @@ class Coordinator:
                 preliminary=getattr(self.service, "preliminary", {}).get(self.subject)
                 if self.service.app.settings.profile == Profile.SCENARIO
                 else None,
+                mode=self.service.app.settings.mode.value,
                 prompts={r: r + "-v1" for r in c.RESULTS},
             )
             db.execute("insert into run values(?,?,?,?,1,0)", (run, *self.subject, owner))
@@ -132,7 +134,8 @@ class Coordinator:
         state = self.state = load(db, run)
         self.ctx = c.RunContext.model_validate_json(state["context"])
         if (
-            state["reason"]
+            self.ctx.mode != self.service.app.settings.mode
+            or state["reason"]
             or self.ctx.row_version + state["checkpoint"] != self.revision
             or self.ctx.policy != self.policy.revision
         ):
@@ -215,12 +218,23 @@ class Coordinator:
                 return prior
         role = self.state["role"]
         try:
-            raw = self.service.model.turn(self.reg.packet(self.turn, self.policy))
-        except Exception:
+            model = self.service.model
+            if self.ctx.mode == "live":
+                model = model.bind(self)
+            raw = model.turn(self.reg.packet(self.turn, self.policy))
+        except Exception as exc:
             with self.service.stores.write() as db:
                 if self.stale(db):
                     return error("STALE", self.cid)
-                return self.finish(db, role, "MODEL_FAILURE")
+                if isinstance(exc, c.Denied):
+                    return self.finish(db, "Denied", "TOOL_DENIED", count=True)
+                return self.finish(
+                    db,
+                    role,
+                    "LIVE_CONFIGURATION"
+                    if isinstance(exc, ConfigurationError)
+                    else "MODEL_FAILURE",
+                )
         with self.service.stores.write() as db:
             if self.stale(db):
                 return error("STALE", self.cid)
@@ -254,6 +268,14 @@ class Coordinator:
                         advice=None if result.security else result.model_dump(),
                     )
                 self.reg.authorize(role, result)
+                if self.ctx.mode == "live" and (
+                    not model.provider_call
+                    or db.execute(
+                        "select 1 from provider_tool where provider_call=?",
+                        (model.provider_call,),
+                    ).fetchone()
+                ):
+                    raise c.Denied
             except c.Denied:
                 db.execute("rollback to response")
                 return self.finish(db, "Denied", "TOOL_DENIED", count=True)
@@ -272,6 +294,10 @@ class Coordinator:
                 "insert into tool_reservation values(?,?,?)",
                 (self.tid, result.model_dump_json(), remaining - 1),
             )
+            if self.ctx.mode == "live":
+                db.execute(
+                    "insert into provider_tool values(?,?)", (self.tid, model.provider_call)
+                )
         with self.service.stores.write() as db:
             if self.stale(db):
                 return error("STALE", self.cid)
@@ -322,7 +348,9 @@ class Coordinator:
                 e["dispute"]["obsolete_id"] for e in reg.events if "dispute" in e
             ]
             + ([details["dispute"]["obsolete_id"]] if "dispute" in details else []),
-            simulated=True,
+            simulated=self.ctx.mode == "offline",
+            transport_test=isinstance(self.service.model, Grok)
+            and self.service.model.transport is not None,
             injected=isinstance(self.service.model, c.ScriptedModel)
             or self.ctx.preliminary is not None,
             payment_allowed=False,
@@ -356,7 +384,10 @@ class Coordinator:
             corrections=len(reg.corrections) + int("correction" in details),
             schema_repairs=sum(e["stage"] == "Repair" for e in reg.events)
             + int(stage == "Repair"),
-            transport_retries=0,
+            transport_retries=db.execute(
+                "select count(*) from call_usage join agent_turn using(turn_id) where run_id=? and attempt>1",
+                (run,),
+            ).fetchone()[0],
             turn_id=self.tid,
             role=role,
             stage=stage,
@@ -367,6 +398,7 @@ class Coordinator:
                 if reason
                 in {
                     "MODEL_FAILURE",
+                    "LIVE_CONFIGURATION",
                     "MODEL_UNAVAILABLE",
                     "INVENTORY_UNAVAILABLE",
                     "INVALID_RESPONSE",
@@ -427,7 +459,7 @@ class Coordinator:
         after = freeze(db, self.cmd.invoice_id)
         event = db.execute(
             """insert into audit_event(recorded_at,entity,subject,invoice_id,version,actor_kind,actor_id,action,reason,correlation_id,command_id,run_id,policy,before_ref,after_ref,mode,provenance,sensitivity)
-        values(?,'run',?,?,?,'Synthetic',?,?,?,?,?,?,?,?,?,'offline','Synthetic','internal')""",
+        values(?,'run',?,?,?,'Synthetic',?,?,?,?,?,?,?,?,?,?,'Synthetic','internal')""",
             (
                 now,
                 run,
@@ -441,6 +473,7 @@ class Coordinator:
                 self.ctx.policy,
                 before,
                 after,
+                self.ctx.mode,
             ),
         ).lastrowid
         db.execute(

@@ -1,0 +1,422 @@
+"""Transport tests only. No Live quality or price measurements."""
+
+import json
+from datetime import date
+from hashlib import sha256
+
+import httpx
+import pytest
+from test_s03_intake import CLOCK
+from test_s04_validation import bill, snapshot, submit
+from test_s05_agents import agent, no_release, scalar, step
+
+from acme.adapters.grok import Config
+from acme.application.bootstrap import Mode, Profile, Settings
+from acme.application.service import compose
+from acme.application.usage import Rates, Usage, settle
+
+FAKE = "synthetic-test-only"
+ENV = dict(
+    XAI_API_KEY=FAKE,
+    GROK_MODEL="fixture-model",
+    ACME_ENABLE_LIVE="1",
+    ACME_LIVE_SHA256=sha256(bill()).hexdigest(),
+)
+RATES = Rates(effective=date(2025, 1, 1), input_per_million="2", output_per_million="8")
+
+
+@pytest.fixture(autouse=True)
+def guard(monkeypatch):
+    def forbidden(*args, **kwargs):
+        pytest.fail("unmocked Live transport")
+
+    monkeypatch.setattr(httpx, "HTTPTransport", forbidden)
+
+
+def live(root, handler, profile=Profile.DEMO, **options):
+    config = Config(**(dict(env=ENV, sleep=lambda _: None, jitter=lambda: 0) | options))
+    return compose(
+        Settings(profile, Mode.LIVE, root),
+        CLOCK,
+        live_config=config,
+        transport=httpx.MockTransport(handler),
+    )
+
+
+def final(**data):
+    return dict(
+        type="message",
+        role="assistant",
+        content=[dict(type="output_text", text=json.dumps(data))],
+    )
+
+
+def response(*items, **usage):
+    return httpx.Response(
+        200, json=dict(status="completed", id="response_1", output=items, usage=usage)
+    )
+
+
+def function(anchor, **changes):
+    return (
+        dict(
+            type="function_call",
+            name="get_invoice_source",
+            call_id="provider_read",
+            arguments=json.dumps(dict(locator_id=anchor, reason_code="verify_total")),
+        )
+        | changes
+    )
+
+
+def packet(request):
+    body = json.loads(request.content)
+    user = json.loads(body["input"][0]["content"])
+    data = user["untrusted"]
+    anchor = next(iter(data["fields"]["total"]))
+    return body, user, anchor
+
+
+def extraction(anchor):
+    return final(
+        kind="extraction",
+        fields=[
+            dict(
+                path="total",
+                normalized=2900,
+                observed_ref=anchor,
+                evidence=[anchor],
+                status="observed",
+            )
+        ],
+    )
+
+
+def provider(capture, fail_review=False):
+    def handler(request):
+        body, user, key = packet(request)
+        role = body["text"]["format"]["name"]
+        capture.append(
+            (request.method, str(request.url), role, [t["name"] for t in body["tools"]])
+        )
+        assert request.headers["authorization"] == "Bearer " + FAKE
+        assert not body["store"] and 0 < body["max_output_tokens"] <= 4096
+        assert body["model"] == "fixture-model" and FAKE.encode() not in request.content
+        assert b"account_ref" not in request.content and b"history" not in request.content
+        for tool in body["tools"]:
+            assert (
+                tool["type"] == "function" and "reason_code" in tool["parameters"]["required"]
+            )
+            assert tool["parameters"]["properties"]["reason_code"]["enum"]
+        if role == "Extraction":
+            return response(extraction(key))
+        if role == "Validation":
+            return response(final(kind="validation", findings=[]))
+        rule = user["policy"]["revision"]
+        if role == "Approval":
+            return response(
+                final(
+                    kind="approval",
+                    action="recommend_approval",
+                    level=1,
+                    rules=[rule],
+                    evidence=[key],
+                    unresolved=[],
+                    justification="Verified cents",
+                )
+            )
+        if fail_review:
+            return httpx.Response(403, json={"error": FAKE})
+        if len(body["input"]) == 1:
+            return response(function(key))
+        _, call, result = body["input"]
+        assert call["call_id"] == result["call_id"] == "provider_read"
+        assert result["type"] == "function_call_output"
+        read = json.loads(result["output"])
+        assert read["untrusted_result"]["amount_minor"] == 2900
+        return response(
+            final(
+                kind="review",
+                proposal_id=user["untrusted"]["proposal"]["id"],
+                disposition="confirm",
+                contested=None,
+                evidence=[read["reference"]],
+                rule=rule,
+                reason_code="verified",
+                next_step="policy",
+                explanation="Independent read",
+            )
+        )
+
+    return handler
+
+
+def test_t14_transport(tmp_path, monkeypatch, caplog):
+    calls = []
+    a = live(tmp_path / "regular", provider(calls))
+    i = submit(a)
+    assert step(a, i, actor="auditor").code == "DENIED" and not calls
+    for n in range(1, 6):
+        r = agent(a, i, n)
+    assert r["review_complete"] and r["transport_test"] and not r["payment_allowed"]
+    assert calls[0] == (
+        "POST",
+        "https://api.grok.com/v1/responses",
+        "Extraction",
+        ["get_invoice_source"],
+    )
+    assert [c[2] for c in calls] == [
+        "Extraction",
+        "Validation",
+        "Approval",
+        "Reviewer",
+        "Reviewer",
+    ]
+    assert agent(a, i, 4)["stage"] == "Tool"
+    assert scalar(a, "select count(*) from tool_call") == 1
+    assert (
+        json.loads(scalar(a, "select request from tool_reservation"))["reason_code"]
+        == "verify_total"
+    )
+    assert submit(a, "repeat").intake_outcome == "LINKED" and len(calls) == 5
+    assert FAKE not in caplog.text and FAKE.encode() not in a.app.app_db.read_bytes()
+    no_release(a)
+    original = type(a.stores).connect
+
+    def isolated(self, name="app", **kw):
+        assert self.root != a.app.root
+        return original(self, name, **kw)
+
+    monkeypatch.setattr(type(a.stores), "connect", isolated)
+    b = live(tmp_path / "eval", provider(calls), Profile.EVALUATION)
+    assert b.workspace_id != a.workspace_id
+    other = submit(b)
+    assert other.invoice_id != i.invoice_id
+    assert agent(b, other)["stage"] == "Extraction" and len(calls) == 6
+    for n in range(2, 6):
+        r = agent(b, other, n)
+    assert r["review_complete"] and len(calls) == 10
+    no_release(b)
+
+
+def test_t15_incomplete(tmp_path):
+    calls = []
+    a = live(tmp_path, provider(calls, True))
+    i = submit(a)
+    for n in range(1, 5):
+        r = agent(a, i, n)
+    assert r["review_status"] == "incomplete" and r["reason"] == "MODEL_FAILURE"
+    assert r["owner"] == "IT" and len(calls) == 4 and "handoff" not in r
+    assert FAKE.encode() not in a.app.app_db.read_bytes()
+    no_release(a)
+
+
+@pytest.mark.parametrize("missing", list(ENV), ids=["key", "model", "opt-in", "permission"])
+def test_f25_config(tmp_path, missing):
+    calls = []
+    a = live(tmp_path, provider(calls), env={k: v for k, v in ENV.items() if k != missing})
+    r = agent(a, submit(a))
+    assert r["reason"] == "LIVE_CONFIGURATION" and not calls
+    assert not scalar(a, "select count(*) from call_usage")
+    no_release(a)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "mixed",
+        "forbidden",
+        "missing",
+        "unknown",
+        "partial",
+        "malformed",
+        "refused",
+        "foreign",
+        "smuggled",
+        "missing-id",
+        "echo",
+    ],
+    ids=str,
+)
+def test_t15_invalid(tmp_path, case):
+    calls = []
+
+    def handler(req):
+        body, _, key = packet(req)
+        calls.append(body["instructions"])
+        call = function(key)
+        if case == "mixed":
+            return response(call, extraction(key))
+        if case == "forbidden":
+            return response(function(key, name="approve"))
+        if case == "missing":
+            return response(function(key, arguments=json.dumps(dict(locator_id=key))))
+        if case == "unknown":
+            return response(
+                function(key, arguments=json.dumps(dict(locator_id=key, reason_code="pay")))
+            )
+        if case == "smuggled":
+            return response(extraction(key) | dict(arguments="{}", call_id="unexpected"))
+        if case == "missing-id":
+            return response(function(key, call_id=None))
+        if case == "echo":
+            return response(extraction(key) | dict(id=FAKE))
+        if case == "partial":
+            return response(call | dict(status="incomplete"))
+        if case == "foreign":
+            return response(dict(type="function_call_output", call_id="other", output="{}"))
+        if case == "refused":
+            return response(dict(type="message", content=[dict(type="refusal")]))
+        return httpx.Response(200, content=b"{")
+
+    a = live(tmp_path, handler)
+    i = submit(a)
+    r = agent(a, i)
+    if case == "forbidden":
+        assert r["reason"] == "TOOL_DENIED" and len(calls) == 1
+    else:
+        assert r["stage"] == "Repair"
+        assert agent(a, i, 2)["reason"] == "INVALID_RESPONSE" and "Repair" in calls[1]
+    assert not scalar(a, "select count(*) from tool_reservation")
+    assert not scalar(a, "select count(*) from field_observation")
+    no_release(a)
+
+
+def test_t20_retry_settlement(tmp_path):
+    waits = []
+    reserved = []
+
+    def reserve(db, ctx, call, size, limit):
+        assert db.in_transaction and 0 < size <= 65536 and limit == 4096
+        reserved.append(call)
+
+    def handler(req):
+        with a.stores.write() as db:
+            assert (
+                db.execute("select call_id from call_usage order by rowid desc").fetchone()[0]
+                == reserved[-1]
+            )
+        if len(reserved) == 1:
+            raise httpx.ReadTimeout("redacted")
+        if len(reserved) == 2:
+            return httpx.Response(
+                429, json={"usage": {"fee_usd": "0.001"}}, headers={"x-request-id": "retry_2"}
+            )
+        return response(
+            extraction(packet(req)[2]),
+            input_tokens=1000,
+            output_tokens=200,
+            cached_tokens=100,
+            reasoning_tokens=50,
+        )
+
+    a = live(tmp_path, handler, sleep=waits.append, rates=RATES, reserve=reserve)
+    i = submit(a)
+    result = step(a, i)
+    assert result.snapshot["agent"]["transport_retries"] == 2 and waits == [1, 4]
+    before = result.snapshot["usage"]
+    rows = before["attempts"]
+    assert [r["call_id"] for r in rows] == reserved and len(set(reserved)) == 3
+    assert len({r["turn_id"] for r in rows}) == 1
+    assert [r["status"] for r in rows] == ["Timeout", "Transient", "Success"]
+    assert [r["fee_source"] for r in rows] == ["Unknown", "Reported", "Estimated"]
+    assert [r["http_status"] for r in rows] == [None, 429, 200]
+    assert not settle(a, reserved[1], "repeat", Usage(fee_usd="0.001"))
+    assert rows[1]["provider_ref"] == "retry_2" and rows[2]["fee_usd"] == "0.0036"
+    assert (
+        before["known_usd"] == "0.0046"
+        and not before["complete"]
+        and before["total_usd"] is None
+    )
+    late = Usage(fee_usd="0.002")
+    assert settle(a, reserved[0], "later", late)
+    assert not settle(a, reserved[0], "later", late)
+    assert snapshot(a, i)["usage"]["total_usd"] == "0.0066"
+    assert snapshot(a, i, cutoff=result.event_id)["usage"] == before
+    assert scalar(a, "select count(*) from call_settlement") == 1
+    assert step(a, i).snapshot == result.snapshot
+    no_release(a)
+
+
+def test_f07_restart_exhaustion(tmp_path):
+    import subprocess
+    import sys
+
+    a = live(tmp_path, provider([]))
+    i = submit(a)
+    code = """
+import os,sys,httpx
+from pathlib import Path
+from types import SimpleNamespace
+sys.path.insert(0,'tests/stages')
+from test_s07_grok import live,step
+def die(delay):
+    assert delay==1
+    os._exit(74)
+a=live(Path(sys.argv[1]),lambda req:httpx.Response(503),sleep=die)
+step(a,SimpleNamespace(invoice_id=sys.argv[2]))
+"""
+    assert (
+        subprocess.run(
+            [sys.executable, "-c", code, str(tmp_path), i.invoice_id], timeout=15
+        ).returncode
+        == 74
+    )
+    assert scalar(a, "select count(*) from call_outcome") == 1
+    waits = []
+    a = live(tmp_path, lambda req: httpx.Response(500), sleep=waits.append)
+    result = step(a, i)
+    assert result.snapshot["agent"]["reason"] == "MODEL_FAILURE"
+    assert waits == [1, 4] and len(result.snapshot["usage"]["attempts"]) == 3
+    assert step(a, i, 2).code == "STALE"
+    assert scalar(a, "select count(*) from call_usage") == 3
+    no_release(a)
+
+
+def test_f26_stale(tmp_path):
+    def handler(req):
+        with a.stores.write() as db:
+            db.execute("update run set generation=generation+1")
+        return response(extraction(packet(req)[2]), input_tokens=10, output_tokens=20)
+
+    a = live(tmp_path, handler)
+    i = submit(a)
+    assert step(a, i).code == "STALE"
+    assert scalar(a, "select checkpoint from run") == 0
+    assert not scalar(a, "select count(*) from field_observation")
+    row = snapshot(a, i)["usage"]["attempts"][0]
+    assert row["input_tokens"] == 10 and row["fee_source"] == "Unknown"
+    assert settle(a, row["call_id"], "late", Usage(fee_usd="0.002"))
+    assert scalar(a, "select count(*) from stale_turn") == 1
+    assert snapshot(a, i)["usage"]["total_usd"] == "0.002"
+    no_release(a)
+
+
+def test_f25_reused_call(tmp_path):
+    a = live(tmp_path, lambda req: response(function(packet(req)[2])))
+    i = submit(a)
+    assert agent(a, i)["stage"] == "Tool"
+    assert agent(a, i, 2)["reason"] == "TOOL_DENIED"
+    assert scalar(a, "select count(*) from tool_call") == 1
+    no_release(a)
+
+
+def test_f25_repair_after_retry(tmp_path):
+    requests = []
+
+    def handler(req):
+        requests.append(req.method)
+        if len(requests) == 1:
+            return httpx.Response(503)
+        if len(requests) == 2:
+            return response(function(packet(req)[2], arguments="{}"))
+        return response(extraction(packet(req)[2]))
+
+    a = live(tmp_path, handler)
+    i = submit(a)
+    assert agent(a, i)["stage"] == "Repair"
+    result = step(a, i, 2).snapshot
+    assert result["agent"]["stage"] == "Extraction"
+    assert [r["cause"] for r in result["usage"]["attempts"]] == ["initial", "retry", "repair"]
+    assert not scalar(a, "select count(*) from tool_reservation")
+    no_release(a)

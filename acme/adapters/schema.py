@@ -225,3 +225,18 @@ create index agent_sources on evidence(run_id,pass_number);
 """
 for table in "agent_turn tool_reservation tool_call verification_intent stale_turn".split():
     AGENTS += prohibit(table, "update") + prohibit(table, "delete")
+
+USAGE = """
+create table call_usage(call_id text primary key,turn_id text not null references agent_turn,
+ attempt integer not null check(attempt between 1 and 3),cause text not null,model text not null,
+ rates text,event_id integer unique not null references audit_event,unique(turn_id,attempt)) strict;
+create table call_outcome(call_id text primary key references call_usage,
+ status text not null,http_status integer,latency_ms integer not null,provider_ref text,usage text not null,
+ event_id integer unique not null references audit_event) strict;
+create table call_settlement(call_id text primary key references call_usage,
+ delivery text unique not null,usage text not null,event_id integer unique not null references audit_event) strict;
+create table provider_tool(turn_id text primary key references tool_reservation,
+ provider_call text unique not null) strict;
+"""
+for table in "call_usage call_outcome call_settlement provider_tool".split():
+    USAGE += prohibit(table, "update") + prohibit(table, "delete")
