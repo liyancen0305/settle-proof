@@ -425,3 +425,16 @@ create table investigation(payment_id text references payment,actor text,kind te
 """
 for table in ("payment_schedule", "investigation"):
     SCHEDULE += prohibit(table, "update") + prohibit(table, "delete")
+
+BLIND = """
+create table frozen_case(id text primary key references assessment, facts text, format text,
+ candidate text, deferred integer) strict;
+create table assignment(id text primary key, source text references frozen_case, reviewer text references actor,
+ version integer, unique(source,reviewer,version)) strict;
+create table response(id text primary key references assignment, reviewer text, version integer,
+ answer text, recorded text, request text unique, unique(id,reviewer,version)) strict;
+create table ai_lock(source text primary key references frozen_case, recorded text, request text unique) strict;
+create table audit_frame(id text primary key, seed integer, population text, recorded text, request text unique) strict;
+"""
+for table in ("frozen_case", "assignment", "response", "ai_lock", "audit_frame"):
+    BLIND += prohibit(table, "update") + prohibit(table, "delete")

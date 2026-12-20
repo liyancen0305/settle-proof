@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shadow audit · Acme Payables</title>
+<link rel="stylesheet" href="/static/workspace.css"><script defer src="/static/assessment.js"></script></head>
+<body class="shadow"><main class="review">
+<h1>Shadow audit</h1>
+<p>{{ report.model }} · {{ report.policy }} · {{ report.paired }} paired · {{ report.unpaired }} unpaired</p>
+{% if report.frame %}
+{% set e = report.estimate %}
+<h2>Frozen audit sample</h2>
+<p>Seed {{ report.seed }} · {{ e.population }} eligible pairs · {{ e.selected }} selected · {{ e.resolved }} verified · {{ e.unresolved }} unresolved</p>
+<table><thead><tr><th>Format and agreement</th><th>Population</th><th>Sample</th><th>Inclusion probability</th><th>Resolved</th><th>Known AI errors</th></tr></thead>
+<tbody>{% for g in e.strata %}<tr><td>{{ g.stratum }}</td><td>{{ g.population }}</td><td>{{ g.sample }}</td><td>{{ g.probability }}</td><td>{{ g.resolved }}</td><td>{{ g.errors }}</td></tr>{% endfor %}</tbody></table>
+{% if e.reasons %}<p>Estimate unavailable due to {{ e.reasons|join(', ') }}.</p>
+{% else %}<p>Estimated errors {{ e.estimated_errors }} · Rate {{ '%.2f%%'|format(e.rate*100) }} · Standard error {{ '%.2f percentage points'|format(e.rate_standard_error*100) if e.rate_standard_error is not none else 'N/A' }}</p>{% endif %}
+{% if report.outside_frame %}<p>Later pairs excluded from this estimate · {{ report.outside_frame|join(', ') }}</p>{% endif %}
+{% elif report.paired %}
+<p>Freeze the current pairs once. Audit all differences and 10% of agreements per file format, rounded up. Later pairs remain outside this estimate.</p>
+<form method="post" action="/api/v1/assessments/sample">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="command_id" value="{{ key }}"><input type="hidden" name="revision" value="0">
+<button>Freeze sample and assign independent review</button></form>
+{% endif %}
+<h2>Assessments</h2>
+<ul>{% for row in report.cases %}<li>{{ row.id }}
+{% if row.paired %}<a href="/api/v1/assessments/{{ row.id }}/comparison">Compare locked responses</a>{% else %}Unpaired{% endif %}</li>{% endfor %}</ul>
+</main></body></html>

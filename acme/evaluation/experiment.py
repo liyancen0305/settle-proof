@@ -152,6 +152,7 @@ def observe(parent, source, arm, *, config=None, transport=None):
     claims = []
     findings = None
     choices = {}
+    grounding = {}
     while True:
         before = perf_counter_ns()
         result = run("editor", AgentTurn(**subject), rev)
@@ -163,6 +164,7 @@ def observe(parent, source, arm, *, config=None, transport=None):
         stages.append(
             dict(
                 stage=stage,
+                role=e["role"],
                 pass_number=e["pass_number"],
                 event=result.event_id,
                 ns=perf_counter_ns() - before,
@@ -192,6 +194,9 @@ def observe(parent, source, arm, *, config=None, transport=None):
             stages[-1]["disposition"] = advice["disposition"]
         if e.get("proposal"):
             claim("total", e["proposal"]["amount_minor"], e["proposal"]["evidence"])
+            grounding[e["proposal"]["id"]] = bool(
+                set(claims[-1]["citations"]) & set(claims[-1]["supports"])
+            )
         if stage == "Validation" and advice:
             findings = [x["code"] for x in advice.get("findings", [])]
             choices[stage] = "stop" if e["reason"] else "continue"
@@ -208,7 +213,7 @@ def observe(parent, source, arm, *, config=None, transport=None):
     def sanitized(p):
         if not p:
             return None
-        return {
+        return dict(grounded=grounding.get(p["id"], False), run_id=e["run_id"]) | {
             k: p[k]
             for k in (
                 "id",

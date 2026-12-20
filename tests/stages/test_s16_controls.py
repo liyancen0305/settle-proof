@@ -254,7 +254,15 @@ def test_t12_shadow(tmp_path):
             and "Demo user" not in page.text
         )
         url = API + "/assessments/" + result["id"]
-        assert set((await c.get(url)).json()) == {"original", "id"}
+        assert set((await c.get(url)).json()) == {
+            "original",
+            "id",
+            "inventory",
+            "policy",
+            "version",
+            "revision",
+            "evidence",
+        }
         assert (await c.get(url + "/comparison")).status_code in (403, 404)
         for path in (
             "/audit",
@@ -560,7 +568,15 @@ def test_t12_browser_blind(web_service, local_site, tmp_path):
     with chromium() as browser, actor_page(browser, local_site, 1200, 900) as page:
         text = page.content()
         assert "Synthetic Supply" in text and "recommend_approval" not in text
-        assert not page.locator("a,button,select,script").count()
+        assert not page.locator("button,select,input,form").count()
+        link = page.locator("a")
+        assert link.count() == 1 and link.inner_text() == "Review original"
+        assert link.get_attribute("href") == "/assessments/" + scalar(
+            web_service, "select id from assessment"
+        )
+        script = page.locator("script")
+        assert script.count() == 1 and script.get_attribute("src") == "/static/assessment.js"
+        assert not script.text_content()
         page.screenshot(path=tmp_path / "blind.png")
         for link in (
             "/ops",

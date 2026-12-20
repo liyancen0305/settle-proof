@@ -194,6 +194,9 @@ def create_app(service, *, worker=True):
         return current
 
     app.state.session = session
+    if service.app.settings.profile == Profile.PILOT:
+        app.state.issue_pilot = issue
+        app.state.expire_pilot = lambda sid: sessions.pop(sid, None)
 
     def cookie(response, sid):
         response.set_cookie(COOKIE, sid, httponly=True, samesite="strict")
@@ -314,8 +317,12 @@ def create_app(service, *, worker=True):
         sid = request.cookies.get(COOKIE)
         home = request.url.path == "/"
         if home and service.app.settings.profile == Profile.PILOT:
-            if sid not in sessions:
+            if sid is None:
                 sid = issue("editor")
+            elif sid not in sessions:
+                raise Problem(401)
+            if sessions[sid].actor == "auditor":
+                return RedirectResponse("/assessments", 303)
             originals = query(service, sessions[sid], kind="originals")
             return cookie(
                 templates.TemplateResponse(

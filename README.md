@@ -83,7 +83,7 @@ For an Assisted pilot propose `Assisted` as the pilot stage. Set the cohort to a
 
 As **it**, open **Settings** to inspect technical limits or **Pause automation** with an incident reason. Check outstanding payments independently. Use **Request resume** with recovery evidence. As **it_peer**, review the current incident and evidence before selecting **Approve resume**. Another pause invalidates the request. Resume leaves invoice holds intact.
 
-Shadow uses a separate local workspace. These commands collect an isolated Offline assessment and open the blind viewer in intake order. There is no identity switcher or comparison in this viewer.
+Shadow uses a separate local workspace. These commands collect an isolated Offline assessment and open the synthetic editor’s inbox in neutral ID order. Choose **Review original**, enter the source total in cents and record an independent decision. Submission locks the answer. The pilot has no identity switcher. The [blind review tests](tests/stages/test_s19_review.py) exercise separately issued evaluator and adjudicator sessions.
 
 ```sh
 .venv/bin/python main.py --shadow --invoice_path=data/invoices/invoice1.txt --workspace .acme-local/shadow
@@ -215,5 +215,7 @@ print(read_demo(Path(sys.argv[1]) / "reports/evaluation"))' "$work"
 Open `reports/evaluation/offline/report.md` inside that workspace. A carries prior normalized phase decisions forward. B uses specialized roles. C adds independent review and bounded correction. All three run the shared validation checks. A and B end before review and cannot dispatch. The common policy projection assumes review availability and waits whenever the script needs a human. Only C can reach the disposable bank after actual review and authorization. No case changes an operating workspace.
 
 The default [manifest](data/evaluation/manifest.json) expands the 19 attested official documents and five synthetic trials. Official inventory expectations are partial. The [separate answer key](data/evaluation/labels.json) covers a clean $500 invoice under Limited and Assisted, a stock shortage and an injected preliminary amount. Only non-injected trials with verified decisions enter the matched comparisons. These are Offline workflow checks. No Live model accuracy or business savings can be inferred.
+
+The report’s **Within C** section separates pre-policy corrections, regressions, incomplete reviews and synthetic probes. Missing prices and nonpositive improvements leave cost per net correction unavailable. See [the assessment contract](docs/implementation-notes.md#s19-review-and-blind-assessment) for sampling, evidence and disclosure rules.
 
 Each invocation prints its generation, manifest fingerprint and archive path. The private POSIX workspace retains complete generations and atomically switches the current report link. See [the evaluation contract](docs/implementation-notes.md#s18-f70f72) for row fields, denominators and the dormant Live guard.

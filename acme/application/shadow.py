@@ -2,11 +2,13 @@
 
 import io
 import json
+from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from acme.adapters.storage import opaque
+from acme.application import assessment
 from acme.application.bootstrap import Profile, Settings
 from acme.application.intake import FILE_LIMIT, Upload, read_source
 from acme.application.service import Request, allowed, compose, error
@@ -15,6 +17,11 @@ from acme.application.synchronous import Failure, intake
 
 def assess(s, actor, cmd, rev, key, cid):
     Request(command_id=key, expected_revision=rev)
+    deferred = isinstance(cmd, assessment.Deferred)
+    if deferred:
+        cmd = cmd.upload
+    elif not isinstance(cmd, Upload):
+        return assessment.execute(s, actor, cmd, rev, key, cid)
     if (
         actor != "manager"
         or rev
@@ -29,7 +36,9 @@ def assess(s, actor, cmd, rev, key, cid):
             data = cmd.stream.read(FILE_LIMIT + 1)
             if len(data) > FILE_LIMIT:
                 raise ValueError
-            fingerprint = sha256(cmd.name.encode() + b"\0" + data).hexdigest()
+            fingerprint = sha256(
+                (b"deferred" if deferred else b"") + cmd.name.encode() + b"\0" + data
+            ).hexdigest()
             old = db.execute(
                 "select id,digest from assessment where request=?", (key,)
             ).fetchone()
@@ -44,6 +53,14 @@ def assess(s, actor, cmd, rev, key, cid):
             if not item.invoice_id:
                 raise ValueError
             with isolated.stores.connect() as scratch:
+                snapshot = isolated.query(
+                    isolated.fixture("editor"), item.invoice_id, {"version": 1}
+                ).snapshot
+                inventory = snapshot["validation"]["inventory"]
+                facts = dict(inventory=inventory, policy=asdict(isolated.app.settings.policy))
+                agent = snapshot.get("agent", {})
+                final = agent.get("final") if agent.get("review_complete") else None
+                candidate = json.dumps(ai_response(final)) if final else None
                 source = read_source(scratch, item.document_id)
                 results = [
                     json.loads(r[0])
@@ -58,31 +75,21 @@ def assess(s, actor, cmd, rev, key, cid):
                 "insert into assessment values(?,?,?,?,?)",
                 (identity, source.model_dump_json(), json.dumps(results), key, fingerprint),
             )
+            db.execute(
+                "insert into frozen_case values(?,?,?,?,?)",
+                (
+                    identity,
+                    json.dumps(facts),
+                    Path(cmd.name).suffix.lower(),
+                    candidate,
+                    int(deferred),
+                ),
+            )
+            db.execute("insert into assignment values(?,?,?,1)", (identity, identity, "editor"))
+            if candidate and not deferred:
+                db.execute("insert into ai_lock values(?,?,?)", (identity, s._now(), key))
         return dict(id=identity)
 
 
-def blind(s, actor, scope, filters, cid):
-    if actor == "editor" and filters == {"kind": "original"} and isinstance(scope, str):
-        with s.stores.connect() as db, db:
-            db.execute("begin")
-            if all(
-                allowed(db, actor, k, scope, s._now()) for k in ("read", "evidence", "verify")
-            ):
-                row = db.execute(
-                    "select original from assessment where id=?", (scope,)
-                ).fetchone()
-                if row:
-                    return dict(id=scope, original=json.loads(row[0])["raw_text"])
-    if actor == "editor" and scope == "workspace" and filters == {"kind": "originals"}:
-        with s.stores.connect() as db, db:
-            db.execute("begin")
-            if all(
-                allowed(db, actor, k, "*", s._now()) for k in ("read", "evidence", "verify")
-            ):
-                return [
-                    dict(id=i, original=json.loads(raw)["raw_text"])
-                    for i, raw in db.execute(
-                        "select id,original from assessment order by rowid"
-                    )
-                ]
-    return error("DENIED", cid)
+def ai_response(final):
+    return {k: final[k] for k in ("amount_minor", "currency", "action", "level", "evidence")}

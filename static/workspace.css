@@ -98,3 +98,8 @@ main article details[open] form {margin-top:1rem}
 .payment-grid strong { display:block; color:#942e23 }
 #detail ol { border-left:3px solid #cad9e4; padding-left:2rem }
 #detail li { padding:.45rem 0 }
+body.shadow { display:block }
+.shadow main { max-width:62rem; padding:2rem 5%; border:0 }
+.shadow form,.shadow section { background:white; padding:1.5rem; margin:1rem 0; border-radius:.5rem }
+.shadow textarea { display:block; width:100%; min-height:6rem; font:inherit; margin:.4rem 0 1rem }
+.shadow table { display:block; overflow:auto }

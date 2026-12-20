@@ -10,6 +10,7 @@ from acme.application.bootstrap import PROJECT
 from acme.evaluation.experiment import Source, observe
 from acme.evaluation.manifest import DEFAULT, answer, check_root, digest, encode, freeze
 from acme.evaluation.official import compare
+from acme.evaluation.review import markdown, review
 from acme.evaluation.scoring import ARMS, cell, identity, pairs
 
 
@@ -147,6 +148,7 @@ def publish(folder, namespace, mode, frozen, rows):
         contract=frozen,
         cells=cells,
         paired=matched,
+        review=review(rows),
         evidence="Transport test"
         if namespace != "evaluation"
         else "Workflow assertions"
@@ -261,6 +263,7 @@ def publish(folder, namespace, mode, frozen, rows):
         "",
         "See summary.json for exact cohorts, exclusions and control rates. Cases include independent labels where verified.",
     ]
+    lines += markdown(summary["review"])
     files = {
         "summary.json": json.dumps(summary, indent=2, allow_nan=False) + "\n",
         "cases.jsonl": "".join(encode(r) + "\n" for r in rows),
@@ -343,6 +346,7 @@ def read_demo(root):
     if (
         not matched["ABC"]["count"]
         or matched != summary["paired"]
+        or ("review" in summary and review(rows) != summary["review"])
         or len({(identity(r), r["arm"]) for r in rows}) != len(rows)
     ):
         raise ValueError

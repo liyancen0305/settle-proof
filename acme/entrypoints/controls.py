@@ -8,12 +8,9 @@ from acme.entrypoints.web import Problem, checked, mutation, query, templates
 
 
 def install(app, s, describe, actors):
-    @app.get("/api/v1/assessments/{identity}")
-    def original(request: Request, identity: str):
-        current = app.state.session(request)
-        if s.app.settings.profile != "pilot":
-            raise Problem(403)
-        return checked(s.query(current.principal, identity, {"kind": "original"}))
+    from acme.entrypoints.assessments import install as assessments
+
+    assessments(app, s)
 
     @app.get("/api/v1/settings/changes")
     @app.get("/settings")

@@ -630,9 +630,8 @@ class Service:
         cid = opaque()
         try:
             actor = self._sessions.get(principal)
-            # Independent review has no paired, locked disclosure flow yet.
             if self.app.settings.profile == "pilot":
-                from acme.application.shadow import blind
+                from acme.application.assessment import read as blind
 
                 return blind(self, actor, scope, filters, cid)
             if filters == {"kind": "payments"} and scope == "workspace":
