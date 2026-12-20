@@ -7,7 +7,7 @@ from pathlib import Path
 from time import monotonic, sleep
 from uuid import uuid4
 
-from acme.adapters.schema import APP, prohibit
+from acme.adapters.schema import APP, INTAKE, prohibit
 
 FIXTURES = {
     "editor": ("AP", "read evidence edit verify contact approve_ap"),
@@ -25,7 +25,7 @@ create table workspace(workspace_id text primary key,store text not null,mode te
     + prohibit("workspace", "update")
     + prohibit("workspace", "delete")
 )
-MIGRATIONS = {"app": (BASE, APP), "bank": (BASE,), "inventory": (BASE,)}
+MIGRATIONS = {"app": (BASE, APP, INTAKE), "bank": (BASE,), "inventory": (BASE,)}
 
 
 def opaque():
@@ -165,6 +165,11 @@ class Stores:
                                 seed(db, settings.policy)
                             db.execute("insert into migration values(?)", (version,))
                             db.execute(f"pragma user_version={version}")
+            if len(MIGRATIONS["app"]) >= 3:
+                from acme.adapters.uploads import reconcile
+
+                with self.connect() as db:
+                    reconcile(self.root, db)
             if not initialized:
                 with marker.open("x") as output:
                     output.write(identity)

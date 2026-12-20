@@ -51,6 +51,7 @@ class Error:
 
 
 ERRORS = {
+    "SOURCE_MISSING": ("never", "Original missing or changed", "Investigate source integrity"),
     "DENIED": ("never", "Access denied", "Check current permissions"),
     "INVALID": ("never", "Invalid request", "Check the request fields"),
     "CONFLICT": ("never", "Command key already used", "Check prior submission"),
@@ -168,6 +169,19 @@ class Service:
         cid = opaque()
         try:
             actor = self._sessions.get(principal)
+            from acme.application import intake
+
+            if self.app.settings.mode == Mode.OFFLINE and (
+                isinstance(command, (intake.Upload, intake.Classify))
+                or isinstance(command, dict)
+                and command.get("kind") == "classify"
+            ):
+                try:
+                    return intake.execute(
+                        self, actor, command, expected_revision, command_id, cid
+                    )
+                except intake.MissingSource:
+                    return error("SOURCE_MISSING", cid)
             data = (
                 command.model_dump(mode="python") if isinstance(command, Command) else command
             )
@@ -275,6 +289,13 @@ class Service:
         cid = opaque()
         try:
             actor = self._sessions.get(principal)
+            if isinstance(filters, dict) and filters.get("kind") in ("item", "source"):
+                from acme.application.intake import MissingSource, lookup
+
+                try:
+                    return lookup(self, actor, scope, filters, cid)
+                except MissingSource:
+                    return error("SOURCE_MISSING", cid)
             selected = Filters.model_validate(filters)
             Subject(invoice_id=scope, version=selected.version)
             with self.stores.connect() as db, db:

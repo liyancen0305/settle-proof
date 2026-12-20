@@ -122,3 +122,35 @@ APP += prohibit(
 )
 APP += prohibit("invoice", "update of invoice_id,canonical_id")
 APP += prohibit("invoice", "delete")
+
+INTAKE = """
+alter table upload_item add column classification text not null default 'UNASSESSED'
+ check(classification in ('UNASSESSED','INVALID_FILE','NOT_AN_INVOICE','NEEDS_MANUAL_REVIEW','INVOICE'));
+alter table upload_item add column intake_outcome text generated always as (outcome) virtual;
+alter table upload_item add column revision integer not null default 0 check(revision>=0);
+alter table upload_item add column prior_item_id text references upload_item;
+alter table upload_item add column replacement_item_id text references upload_item;
+alter table upload_item add column job_id text;
+alter table upload_item add column task_id text references intake_task;
+alter table upload_item add column digest text;
+alter table upload_item add column next_action text;
+alter table upload_item add column explanation text;
+alter table upload_item add column rule_revision text;
+alter table upload_item add column signals text not null default '{}' check(json_valid(signals));
+create unique index intake_identity on upload_item(digest) where prior_item_id is null;
+create table intake_task(task_id text primary key,item_id text not null references upload_item,
+ owner text not null check(owner='AP'),opened_at text not null,closed_at text,closed_by text references actor) strict;
+create unique index intake_open on intake_task(item_id) where closed_at is null;
+create table parsed_source(document_id text primary key references document,
+ parsed text not null check(json_valid(parsed))) strict;
+create table upload_attempt(attempt_id text primary key,item_id text not null references upload_item,
+ attempt_number integer not null check(attempt_number>0),action text not null,parent_attempt text references upload_attempt,
+ reason_code text not null,recorded_at text not null,result_ref text not null references snapshot,
+ unique(item_id,attempt_number)) strict;
+"""
+for table in ("upload_attempt", "parsed_source"):
+    INTAKE += prohibit(table, "update") + prohibit(table, "delete")
+INTAKE += prohibit("upload_item", "delete") + prohibit(
+    "upload_item",
+    "update of item_id,batch_id,ordinal,name,digest,prior_item_id,document_id,signals,rule_revision",
+)

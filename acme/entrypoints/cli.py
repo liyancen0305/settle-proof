@@ -1,5 +1,6 @@
 import argparse
 import json
+import sqlite3
 import sys
 from pathlib import Path
 from uuid import uuid4
@@ -16,7 +17,7 @@ class Parser(argparse.ArgumentParser):
 
 def parse_args(argv=None):
     parser = Parser(
-        description="Acme Payables • Offline by default. Workflow unavailable in S01.",
+        description="Acme Payables • Offline by default. Local invoice intake.",
         allow_abbrev=False,
     )
     selectors = parser.add_mutually_exclusive_group(required=True)
@@ -50,7 +51,30 @@ def parse_args(argv=None):
 
 
 def main(argv=None):
-    _, settings = parse_args(argv)
+    args, settings = parse_args(argv)
+    if args.invoice_path and settings.mode == Mode.OFFLINE:
+        from acme.application.intake import ItemResult, Upload
+        from acme.application.service import compose
+
+        try:
+            service = compose(settings)
+            with args.invoice_path.open("rb") as source:
+                result = service.execute(
+                    service.fixture("editor"),
+                    Upload(args.invoice_path.name, source),
+                    0,
+                    uuid4().hex,
+                )
+            if isinstance(result, ItemResult):
+                facts = result.model_dump(mode="json", exclude={"signals"})
+                facts.update(workspace_id=service.workspace_id, provider_calls=0)
+                print(json.dumps(dict(event="intake.validation_completed", **facts)))
+                print(json.dumps(dict(event="result", **facts)))
+                return 0
+        except (ValueError, OSError, sqlite3.Error):
+            pass
+        print("Intake unavailable. Check workspace and input.", file=sys.stderr)
+        return 3
     print(
         json.dumps(
             dict(
@@ -64,5 +88,5 @@ def main(argv=None):
             )
         )
     )
-    print("Unsupported stage. Invoice workflows are unavailable in S01.", file=sys.stderr)
+    print("Unsupported stage. Requested workflow unavailable.", file=sys.stderr)
     return 2
