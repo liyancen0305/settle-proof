@@ -285,8 +285,12 @@ def test_release_authority(tmp_path):
                     "WAIT_VP" if actor == "vp" else "WAIT_AP"
                 )
                 state = view["f"]["approval"]["state"]
-                assert f'<span id="approval-state">{state}</span>' in html
-                assert '<span id="payment-state">NOT_CREATED</span>' in html
+                label = "Pending VP approval" if actor == "vp" else "Pending AP approval"
+                assert f'<span id="approval-state" data-state="{state}">{label}</span>' in html
+                assert (
+                    '<span id="payment-state" data-state="NOT_CREATED">Not created</span>'
+                    in html
+                )
                 if actor == "editor":
                     assert view["step"] is None and f'action="{path}/decisions"' not in html
                 else:
@@ -339,7 +343,9 @@ def test_release_authority(tmp_path):
             process()
         for url in (review["invoice_url"][:-1] + "2", high["invoice_url"]):
             planned = await client.get(url)
-            assert '<span id="payment-state">PLANNED</span>' in planned.text
+            assert (
+                '<span id="payment-state" data-state="PLANNED">Scheduled</span>' in planned.text
+            )
         after = effects()
         for actor in ("editor", "auditor", "cfo"):
             home = await client.get("/")
@@ -381,12 +387,13 @@ def test_release_browser_pending(local_site):
     def render(route):
         state = "Pending Verification" if len(renders) < 2 else "WAIT_AP"
         renders.append(state)
+        label = "Pending AP approval" if state == "WAIT_AP" else state
         route.fulfill(
             content_type="text/html; charset=utf-8",
             body=(
                 '<section id="review"><h2>Invoice · Version 2 · '
-                f'<span id="approval-state">{state}</span> · Payment '
-                '<span id="payment-state">NOT_CREATED</span></h2></section>'
+                f'<span id="approval-state" data-state="{state}">{label}</span> · Payment '
+                '<span id="payment-state" data-state="NOT_CREATED">Not created</span></h2></section>'
             ),
         )
 
@@ -394,7 +401,7 @@ def test_release_browser_pending(local_site):
         page.route(url, render)
         await_state(page, url, "WAIT_AP")
         assert renders == ["Pending Verification", "Pending Verification", "WAIT_AP"]
-        assert "WAIT_AP" in page.locator("#review h2").inner_text()
+        assert "Pending AP approval" in page.locator("#review h2").inner_text()
 
 
 @pytest.mark.allow_hosts(["127.0.0.1"])
