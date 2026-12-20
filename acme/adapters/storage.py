@@ -7,7 +7,7 @@ from pathlib import Path
 from time import monotonic, sleep
 from uuid import uuid4
 
-from acme.adapters.schema import APP, INTAKE, prohibit
+from acme.adapters.schema import APP, INTAKE, INVENTORY, VALIDATION, prohibit
 
 FIXTURES = {
     "editor": ("AP", "read evidence edit verify contact approve_ap"),
@@ -25,7 +25,11 @@ create table workspace(workspace_id text primary key,store text not null,mode te
     + prohibit("workspace", "update")
     + prohibit("workspace", "delete")
 )
-MIGRATIONS = {"app": (BASE, APP, INTAKE), "bank": (BASE,), "inventory": (BASE,)}
+MIGRATIONS = {
+    "app": (BASE, APP, INTAKE, VALIDATION),
+    "bank": (BASE,),
+    "inventory": (BASE, INVENTORY),
+}
 
 
 def opaque():

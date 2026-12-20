@@ -154,3 +154,48 @@ INTAKE += prohibit("upload_item", "delete") + prohibit(
     "upload_item",
     "update of item_id,batch_id,ordinal,name,digest,prior_item_id,document_id,signals,rule_revision",
 )
+
+INVENTORY = """
+create table inventory(item text primary key,stock integer not null check(stock>=0)) strict;
+insert into inventory values ('WidgetA',15),('WidgetB',10),('GadgetX',5),('FakeItem',0);
+"""
+
+VALIDATION = f"""
+create table supplier(supplier_id text primary key,display text unique not null,revision integer not null) strict;
+insert into supplier values ('S01','Widgets Inc.',1),('S02','Precision Parts Ltd.',1),
+ ('S03','Acme Industrial Supplies',1),('S04','Summit Manufacturing Co.',1),
+ ('S05','Synthetic Supply',1),('S06','Atlas Industrial Supply',1);
+create table payee_binding(supplier_id text references supplier, revision integer check(revision>0),
+ payee_id text not null check(length(trim(payee_id))>0),account_ref text not null check(length(trim(account_ref))>0),
+ suffix text not null check(length(suffix)=4),valid_from text not null,valid_until text check(valid_until>valid_from),
+ provenance text not null,primary key(supplier_id,revision)) strict;
+insert into payee_binding select supplier_id,1,'demo-'||supplier_id,'opaque-'||supplier_id,
+ '0000','0001-01-01T00:00:00+00:00',null,'Synthetic-v1' from supplier;
+create table validation_pass(ref text primary key,{SUBJECT},report text not null check(json_valid(report)),
+ unique(invoice_id,version,ref),{VERSION}) strict;
+create table validation_finding({SUBJECT},ref text not null,finding_id text primary key,
+ foreign key(invoice_id,version,ref) references validation_pass(invoice_id,version,ref),
+ foreign key(invoice_id,version,finding_id) references finding(invoice_id,version,finding_id)) strict;
+create table match_case(case_id text primary key,a text not null,av integer not null,b text not null,bv integer not null,
+ state text not null check(state in ('OPEN','RESOLVED')),check(a<b),
+ foreign key(a,av) references invoice_version,foreign key(b,bv) references invoice_version) strict;
+create unique index open_pair on match_case(a,av,b,bv) where state='OPEN';
+create table comparison(case_id text not null references match_case,first_ref text not null references validation_pass,
+ second_ref text not null references validation_pass,code text not null,recorded_at text not null,
+ primary key(case_id,first_ref,second_ref)) strict;
+create trigger scoped_comparison before insert on comparison
+ when not exists(select 1 from match_case m join validation_pass p on (m.a,m.av)=(p.invoice_id,p.version)
+ join validation_pass q on (m.b,m.bv)=(q.invoice_id,q.version)
+ where m.case_id=new.case_id and p.ref=new.first_ref and q.ref=new.second_ref and m.state='OPEN')
+ begin select raise(abort,'wrong comparison scope'); end;
+"""
+for table in ("supplier", "validation_pass", "validation_finding", "comparison"):
+    VALIDATION += prohibit(table, "update") + prohibit(table, "delete")
+VALIDATION += prohibit("payee_binding", "delete") + prohibit(
+    "payee_binding",
+    "update of supplier_id,revision,payee_id,account_ref,suffix,valid_from,provenance",
+)
+
+VALIDATION += prohibit("match_case", "delete") + prohibit(
+    "match_case", "update of case_id,a,av,b,bv"
+)

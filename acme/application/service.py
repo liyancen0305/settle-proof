@@ -101,7 +101,22 @@ def freeze(db, invoice_id):
     ).fetchone()
     if not row:
         raise Stale
+    from acme.application.validation import open_cases, report
+
     facts = dict(row)
+    subject = (invoice_id, row["version"])
+    validation = db.execute(
+        "select ref from validation_pass where invoice_id=? and version=? order by rowid desc limit 1",
+        subject,
+    ).fetchone()
+    if validation:
+        facts["validation_ref"] = validation[0]
+        facts["matches"] = open_cases(db, *subject)
+        facts["holds"] = list(
+            dict.fromkeys(
+                (*report(db, validation[0]).holds, *(m["code"] for m in facts["matches"]))
+            )
+        )
     facts["payment"] = facts["payment"] or NOT_CREATED
     facts["lines"] = [
         dict(line)
@@ -131,6 +146,12 @@ def project(db, actor, now, ref, event):
     )
     if not allowed(db, actor, "evidence", facts["invoice_id"], now):
         del facts["observations"], facts["document_id"], facts["lines"]
+        facts.pop("validation_ref", None)
+        facts.pop("matches", None)
+    elif "validation_ref" in facts:
+        from acme.application.validation import report
+
+        facts["validation"] = report(db, facts["validation_ref"]).model_dump(mode="json")
     return Result(ref, event, facts)
 
 

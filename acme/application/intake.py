@@ -9,6 +9,7 @@ from pydantic import Field
 
 from acme.adapters.storage import Stale, opaque
 from acme.adapters.uploads import Staged, Upload, promote, reconcile, stage
+from acme.application import validation
 from acme.application.service import Request, allowed, error, freeze
 from acme.documents.identity import ACTIONS, REPLACEMENT, REVISION, Decision, classify
 from acme.documents.readers import FILE_LIMIT, TYPES, ParsedDocument, parse
@@ -36,6 +37,8 @@ class ItemResult(Record):
     ]
     canonical_outcome: str
     rule_revision: str
+    holds: tuple[str, ...] = ()
+    validation_ref: str | None = None
     reason_codes: tuple[str, ...]
     explanation: str
     next_action: str
@@ -284,7 +287,7 @@ def review(db, cmd, revision, actor, now, root):
     return item(db, cmd.item_id)
 
 
-def record(db, service, row, cmd, request, cid, actor, now, fingerprint):
+def record(db, service, row, cmd, request, cid, actor, now, fingerprint, pinned):
     key = row["item_id"]
     review_cmd = isinstance(cmd, Classify)
     parent = db.execute(
@@ -294,7 +297,7 @@ def record(db, service, row, cmd, request, cid, actor, now, fingerprint):
     policy = service.app.settings.policy.revision
     mode = service.app.settings.mode.value
 
-    def event(action, ref, invoice=None):
+    def event(action, ref, invoice=None, version=1, before=None):
         return db.execute(
             """insert into audit_event(recorded_at,entity,subject,invoice_id,version,actor_kind,actor_id,
             action,reason,correlation_id,command_id,policy,before_ref,after_ref,mode,provenance,sensitivity)
@@ -304,14 +307,14 @@ def record(db, service, row, cmd, request, cid, actor, now, fingerprint):
                 "invoice" if invoice else "item",
                 invoice or key,
                 invoice,
-                1 if invoice else None,
+                version if invoice else None,
                 actor,
                 action,
                 cmd.reason if review_cmd else row["reason"],
                 cid,
                 request.command_id,
                 policy,
-                parent[1] if parent else None,
+                before or (parent[1] if parent else None),
                 ref,
                 mode,
             ),
@@ -345,7 +348,7 @@ def record(db, service, row, cmd, request, cid, actor, now, fingerprint):
         if review_cmd
         else refs(row) or ((row["document_id"],) if row["document_id"] else ()),
     )
-    db.execute("insert into snapshot values(?,null,null,?)", (ref, result.model_dump_json()))
+
     db.execute(
         "insert into upload_attempt values(?,?,?,?,?,?,?,?)",
         (
@@ -371,7 +374,29 @@ def record(db, service, row, cmd, request, cid, actor, now, fingerprint):
             (invoice, row["document_id"], actor, row["reason"]),
         )
         db.execute("update upload_item set invoice_id=? where item_id=?", (invoice, key))
+
+        def peer_event(code, other, version, before, after):
+            event(code, after, other, version, before)
+
+        candidates, inventory = pinned
+        doc = row["document_id"]
+        report = validation.assess(db, doc, read_source(db, doc), candidates, inventory, now)
+        validation_ref, holds = validation.commit_pass(db, invoice, 1, report, now, peer_event)
+        result = result.model_copy(
+            update={
+                "holds": holds,
+                "validation_ref": validation_ref,
+                "next_action": (
+                    "IT must restore inventory"
+                    if inventory.outage
+                    else "AP must verify findings"
+                )
+                if holds
+                else "Continue extraction and review",
+            }
+        )
         event("intake.draft_created", freeze(db, invoice), invoice)
+    db.execute("insert into snapshot values(?,null,null,?)", (ref, result.model_dump_json()))
     if review_cmd and invoice:
         db.execute(
             "insert or ignore into editor_exclusion select canonical_id,? from invoice where invoice_id=?",
@@ -435,6 +460,25 @@ def execute(service, actor, command, revision, command_id, cid):
                     ).fetchone()
                 )
             inspection = inspect_file(cmd) if inspect else None
+            parsed = (
+                inspection[0].parsed
+                if inspection and inspection[0].classification == "INVOICE"
+                else None
+            )
+            if (
+                granted
+                and not upload
+                and cmd.action == "confirm_invoice"
+                and not cmd.replacement_item_id
+            ):
+                with service.stores.connect() as db:
+                    source = item(db, cmd.item_id)
+                    if source and source["document_id"]:
+                        parsed = read_source(db, source["document_id"])
+            pinned = None
+            if parsed:
+                fields = validation.extract(parsed)
+                pinned = (fields, validation.pin(service, fields))
             with service.stores.write() as db:
                 if not granted or not permitted(db):
                     return service._deny(db, actor, cid)
@@ -455,4 +499,6 @@ def execute(service, actor, command, revision, command_id, cid):
                     row = receive(db, root, cmd, canonical(db, cmd.digest), inspection, now)
                 else:
                     row = review(db, cmd, revision, actor, now, root)
-                return record(db, service, row, cmd, request, cid, actor, now, fingerprint)
+                return record(
+                    db, service, row, cmd, request, cid, actor, now, fingerprint, pinned
+                )
