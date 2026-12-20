@@ -1,3 +1,5 @@
+import re
+
 from fastapi import Request
 from fastapi.responses import RedirectResponse
 
@@ -42,6 +44,13 @@ def install(app, s, describe, actors):
         if form and model is Change:
             name = body.pop("field", "")
             value = body.pop("value", "")
+            if body.pop("display", None) == "scaled":
+                if name not in ("l1_ceiling", "l2_ceiling", "sample_rate") or not re.fullmatch(
+                    r"[0-9]{1,15}(?:[.][0-9]{1,2})?", value
+                ):
+                    raise Problem(422)
+                whole, _, fraction = value.partition(".")
+                value = str(int(whole) * 100 + int(fraction.ljust(2, "0")))
             if name == "grant":
                 parts = value.split()
                 if len(parts) != 3:

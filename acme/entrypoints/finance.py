@@ -46,7 +46,32 @@ def install(app, service, describe, actors):
             "navigation", {}
         ):
             raise Problem(403)
-        return render(request, current, "simulator.html", result=None)
+        defaults = dict(
+            horizon_months=12,
+            duplicate_usd=1200000,
+            duplicate_pct=20,
+            other_exclusive_usd=0,
+            other_pct=0,
+            unallocated_usd=800000,
+            implementation_usd=40000,
+            incremental_operations_usd=20000,
+            invoices=10000,
+            business_growth_pct=15,
+            invoice_growth_pct=10,
+            before_minutes_each=12,
+            after_minutes_each=8,
+            available_hours=1800,
+        )
+        return render(
+            request,
+            current,
+            "simulator.html",
+            result=None,
+            defaults=defaults,
+            preview=query(
+                service, current, kind="scenario", inputs=Scenario(**defaults).model_dump()
+            ),
+        )
 
     @app.post("/api/v1/scenarios/preview")
     async def preview(request: Request):

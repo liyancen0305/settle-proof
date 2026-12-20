@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
-<h1 id="title">Business Simulator</h1>
+<header><h1 id="title">Business Simulator</h1><a href="/simulator">Reset to Demo</a></header>
+<p>Hypothetical Demo · Case Provided annual loss reference $2,000,000. All allocations, reductions, growth and costs are assumptions. Default addressable share 60%. Inputs are totals for the chosen horizon.</p>
 <p>Private assumptions · USD across one horizon. Exclude holds and overlapping losses. Enter each incremental cost once. Capacity and avoided hiring hours are hypothetical.</p>
 {% if result %}
 <h2>Estimated scenario · {{ result.horizon_months }} months</h2>
@@ -10,8 +11,9 @@
 <a href="/simulator">New scenario</a>
 {% else %}
 {% macro field(key,label,required=false) %}
-<label>{{ label }}<input type="number" step="any" name="{{ key }}" {% if required %}required{% endif %}></label>
-{% endmacro %}
+<label>{{ label }}<input type="number" step="any" name="{{ key }}" value="{{ defaults.get(key,'') }}" {% if required %}required{% endif %}></label>
+{% if key in ['duplicate_pct','other_pct'] %}<input aria-label="{{ label }} slider" type="range" min="0" max="100" step=".01" value="{{ defaults[key] }}" data-percent="{{ key }}">{% endif %}
+{% endmacro %}<div class="scenario">
 <form action="/api/v1/scenarios/preview" method="post" autocomplete="off">
 <input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="command_id" value="{{ command_id }}">
 <h2>Addressable losses and expense</h2>
@@ -26,7 +28,7 @@
 {{ field('unallocated_usd','Unallocated loss (USD)') }}
 {{ field('incremental_operations_usd','Extra operations (USD)') }}
 </div>
-<h2>Growth and staffing</h2>
+<details><summary>Advanced · Growth and staffing</summary>
 <p>Convert business growth into an explicit invoice growth assumption. Use 0% for flat volume. Available hours cover the same horizon.</p>
 <div class="figures">
 {{ field('invoices','Baseline invoice count') }}
@@ -43,6 +45,11 @@
 {{ field('batch_extra_usd','Extra review fee (USD)') }}
 {{ field('batch_saved_minutes','Minutes saved per batch') }}
 </div>
-<button>Preview scenario</button></form>
+</details><button>Preview scenario</button></form>
+<section aria-live="polite"><h2>Estimated results</h2><p id="issue"></p>
+<div id="estimates">{% for k,v in preview.items() if k not in ['method','infeasible','horizon_months'] %}
+<p>{{ k|replace('_',' ')|capitalize|replace('usd','USD')|replace('pct','%') }} · <strong data-output="{{ k }}">{{ v if v!=none else 'Unavailable' }}</strong></p>
+{% if k in ['gross_usd','incremental_usd'] %}<meter data-bar="{{ k }}" max="240000" value="{{ v }}"></meter>{% endif %}
+{% endfor %}</div></section></div>
 {% endif %}
 {% endblock %}

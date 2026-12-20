@@ -4,13 +4,36 @@
 <h1 id="title">Settings</h1>
 {% set labels=dict(monthly_usd='Monthly maximum · USD',monthly_mode='Monthly mode · Monitor or Enforce',l1_ceiling='L1 ceiling · USD cents',l2_ceiling='VP threshold · USD cents',sample_rate='Sampling · basis points',buffer_days='Global buffer · business days',risk='Risk floor · level',exception_floor='Exception floor · level',pilot='Pilot stage',cohort='Supplier ID',soft='Soft limit · tokens per invoice',sla_hours='Service target · hours',hard='Hard limit · tokens per invoice') %}
 {% for area,section in d.items() %}
-<h2>{{ 'Emergency controls' if area=='operate' else area|capitalize ~ ' configuration' }}</h2>
+<h2 id="{{ area }}">{{ 'Emergency controls' if area=='operate' else area|capitalize ~ ' configuration' }}</h2>
 <p>Effective revision {{ section.revision }}</p>
 {% if area=='operate' %}
 <form method="post" action="/api/v1/automation/pause">{{ keys(section.revision) }}<button>Pause automation</button></form>
 {% if section.blocked %}<p>Resume blocked pending reconciliation</p>{% elif section.current %}<form method="post" action="/api/v1/automation/resume-requests">{{ keys(section.revision) }}<label>Recovery evidence<input name="evidence" required></label><button>Request resume</button></form>{% endif %}
 {% else %}
-<table><thead><tr><th>Setting</th><th>Current</th></tr></thead><tbody>{% for k,v in section.current.items() %}<tr><td>{{ labels[k] }}</td><td>{{ v if v!=none else "Unset" }}</td></tr>{% endfor %}</tbody></table>
+{% if area=='business' %}
+<p>Eligible invoices only · Risk, exceptions or sampling can increase scrutiny. Independent AI review is always required for a recommendation.</p>
+<p id="bands" aria-live="polite">Current · L1 through {{ money(section.current.l1_ceiling) }} · AP through {{ money(section.current.l2_ceiling) }} · Above this, AP then independent VP</p>
+{% else %}
+<p>Monitor warns. Enforce blocks unaffordable calls before spending. Reservations and retries count against limits.</p>
+<details><summary>AI Model Configuration</summary>Inference · {{ user.mode }} · No live provider configured for this offline workspace. Last connection · Never tested. A provider request may incur cost. <button disabled>Test Connection</button></details>
+{% endif %}
+{% set names=dict(l1_ceiling='Automatic Approval Limit · USD',l2_ceiling='VP Approval Threshold · USD',sample_rate='Human Review Sampling Rate · %') %}
+{% for k,v in section.current.items() %}
+{% set scaled=k in names %}
+{% set name=names.get(k,labels[k]) %}
+{% set shown=('%d.%02d'|format(v//100,v%100)) if scaled else v %}
+<details class="setting"><summary>{{ name }} · {{ shown if shown!=none else 'Unset' }} · Edit</summary>
+<p>{{ 'Service target takes effect immediately.' if k=='sla_hours' else 'Active value remains in effect until independent review.' }} {% if k=='buffer_days' %}Separate activation required. Existing schedules are unchanged.{% endif %}</p>
+<form method="post" action="/api/v1/settings/changes" class="search">
+<input type="hidden" name="area" value="{{ area }}"><input type="hidden" name="field" value="{{ k }}">
+{% if scaled %}<input type="hidden" name="display" value="scaled">{% endif %}
+{% if k=='monthly_mode' %}{% for opt in ['Monitor','Enforce'] %}<label><input name="value" type="radio" value="{{ opt }}" {% if opt==v %}checked{% endif %}>{{ opt }}</label>{% endfor %}
+{% elif k in ['risk','exception_floor','pilot'] %}<label>{{ name }}<select name="value">{% for opt in ([1,2,3] if k=='risk' else [2,3] if k=='exception_floor' else ['Assisted','Limited','Expanded']) %}<option {% if opt==v %}selected{% endif %}>{{ opt }}</option>{% endfor %}</select></label>
+{% else %}<label>Proposed {{ name }}<input name="value" data-setting="{{ k }}" value="{{ shown if shown!=none else '' }}" required {% if k!='cohort' %}inputmode="decimal"{% endif %}></label>
+{% if k=='sample_rate' %}<label>Sampling %<input type="range" min="0" max="100" step=".01" value="{{ shown }}"></label>{% endif %}{% endif %}
+{{ keys(section.revision) }}<button>Submit {{ name }}</button><output></output></form></details>
+{% endfor %}
+<h3>Advanced · storage units</h3>
 {% if area=='business' %}<p>Assisted, Limited or Expanded · Supplier ID such as S05 or all for Expanded. Grant format is actor, permission and grant or revoke separated by spaces. A reviewed buffer requires explicit activation. Existing schedules keep their original dates.</p>{% endif %}
 <form method="post" action="/api/v1/settings/changes"><input type="hidden" name="area" value="{{ area }}">
 <label>Setting<select aria-label="Setting" name="field">{% for k in section.current %}<option value="{{ k }}">{{ labels[k] }}</option>{% endfor %}{% if area=='business' %}<option value="grant">Financial grant</option>{% endif %}</select></label>

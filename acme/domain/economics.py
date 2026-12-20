@@ -163,6 +163,7 @@ class Scenario(BaseModel):
             gross_usd=gross,
             incremental_usd=spend,
             net_usd=gross - spend,
+            roi_pct=100 * (gross - spend) / spend if spend else None,
             break_even_pct=100 * spend / base if base else None,
             forecast_invoices=volume,
             before_hours=before,
