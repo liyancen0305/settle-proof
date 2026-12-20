@@ -288,7 +288,10 @@ def test_t06_session_scope(tmp_path):
             r = await c.get(path)
             assert r.status_code == 404 and item.invoice_id not in r.text
         assert (await c.get(API + "/invoices")).status_code == 403
-        assert (await c.get(API + "/settings")).status_code == 404
+        settings = await c.get(API + "/settings")
+        assert settings.status_code == 200
+        assert set(settings.json()) == {"technical", "operate"}
+        assert "l2_ceiling" not in settings.text and item.invoice_id not in settings.text
         assert item.invoice_id not in (await c.get("/")).text
         data = {"command_id": "second", "actor": "manager", "csrf": result.json()["csrf"]}
         assert (await c.post(switch, data=data, headers={"Origin": ORIGIN})).status_code == 303

@@ -397,3 +397,22 @@ insert or ignore into actor values('it_peer','IT','Synthetic');
 insert into grant_record select lower(hex(randomblob(16))),1,'it_peer',cap,'*','0001-01-01T00:00:00+00:00',null
 from (select 'inspect_jobs' as cap union select 'recover') where not exists(select 1 from grant_record where actor_id='it_peer' and capability=cap);
 """
+
+CONTROLS = """
+create table control_log(id text primary key, area text, action text, data text check(json_valid(data))) strict;
+create table inception(canonical_id text primary key, revision integer) strict;
+insert into inception select canonical_id,0 from obligation_control;
+create trigger policy_start after insert on obligation_control begin
+ insert into inception values(new.canonical_id,(select count(*) from control_log
+ where area='business' and json_extract(data,'$.status')='ACTIVE'));
+end;
+create table assessment(id text primary key, original text, result text,request text unique,digest text) strict;
+create table takeover(invoice_id text,version integer,action text,reference text,actor text,recorded text) strict;
+insert into grant_record select lower(hex(randomblob(16))),1,actor_id,cap,'*','0001-01-01T00:00:00+00:00',null
+from actor cross join (select 'business' cap union select 'technical' union select 'operate' union select 'adjust_plan')
+where (actor_id in ('manager','vp') and cap='business')
+or (actor_id in ('it','it_peer') and cap in ('technical','operate'))
+or (actor_id='manager' and cap='adjust_plan');
+"""
+for table in ("control_log", "inception", "assessment", "takeover"):
+    CONTROLS += prohibit(table, "update") + prohibit(table, "delete")

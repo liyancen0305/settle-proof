@@ -281,7 +281,7 @@ def build(db, service, actor, result, selection):
             if service.app.settings.profile == "scenario"
             else "Case Provided",
             method="Measured",
-            policy=event["policy"],
+            policy=approval.get("policy", event["policy"]),
             policy_origin="Assumption",
             actors="Synthetic",
         ),

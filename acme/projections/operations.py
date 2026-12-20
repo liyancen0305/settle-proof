@@ -160,7 +160,7 @@ def item_view(db, s, actor, now, row, detail=False):
     return data
 
 
-def queue(db, actor, now, q, scope):
+def queue(db, actor, now, q, scope, service):
     rows = []
     for t in db.execute("select * from task"):
         i = t["subject"]
@@ -220,6 +220,17 @@ def queue(db, actor, now, q, scope):
             if inv
             else [],
         )
+        if inv and t["kind"] == "Review invoice":
+            from acme.application import approval, budget, takeover
+
+            if stop := takeover.pending(db, i, t["version"]):
+                r["handoff"] = dict(
+                    reason=stop["reason"],
+                    missing=stop["role"],
+                    usage=budget.balance(db, i, service.limits),
+                )
+            if decision := approval.latest(db, (i, t["version"])):
+                r["reasons"] = json.loads(decision["bundle"])["route"]["reasons"]
         r["history"] = [
             json.loads(x[0])
             for x in db.execute(
@@ -253,7 +264,7 @@ def browse(s, actor, scope, filters, cid):
         if q.kind in ("tasks", "notifications"):
             if not allowed(db, actor, "verify", "*", now):
                 return error("DENIED", cid)
-            result = queue(db, actor, now, q, scope)
+            result = queue(db, actor, now, q, scope, s)
             return result if scope == "workspace" or result["total"] else error("MISSING", cid)
         try:
             if q.kind == "upload_item":

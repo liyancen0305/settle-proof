@@ -279,6 +279,7 @@ class Coordinator:
                         if self.reg.events
                         else None,
                         missing_action=role,
+                        required_tokens=getattr(self, "required_tokens", None),
                         it_link="/runs/" + self.ctx.run_id + "/trace",
                     )
                 if isinstance(exc, c.Denied):

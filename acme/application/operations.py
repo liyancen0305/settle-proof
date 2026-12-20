@@ -14,7 +14,20 @@ from acme.domain.records import Key, Record
 class TaskEvent(Record):
     kind: Literal["task_event"] = "task_event"
     task_id: Key
-    action: Literal["claim", "assign", "reassign", "comment", "follow_up", "transfer"]
+    action: Literal[
+        "claim",
+        "assign",
+        "reassign",
+        "comment",
+        "follow_up",
+        "transfer",
+        "handoff",
+        "external_payment",
+        "evidence",
+        "manual_recommendation",
+        "reject",
+        "resume_review",
+    ]
     case_id: Key | None = None
     party: str | None = Field(default=None, max_length=500)
     staff_id: Key | None = None
@@ -139,8 +152,8 @@ def execute(s, actor, cmd, rev, key, cid):
 
     Request(command_id=key, expected_revision=rev)
     digest = sha256(json.dumps([cmd.model_dump(), rev], sort_keys=True).encode()).hexdigest()
-    now = s._now()
     with s.stores.write() as db:
+        now = s._now()
         if isinstance(cmd, Resolve):
             return resolve(db, s, actor, cmd, rev, key, cid, digest)
         read = isinstance(cmd, Read)
@@ -157,7 +170,9 @@ def execute(s, actor, cmd, rev, key, cid):
         task = db.execute("select * from task where task_id=?", (tid,)).fetchone()
         if not task or not permitted(db, actor, task["subject"], now):
             return s._deny(db, actor, cid)
-        if not read and cmd.action in ("comment", "follow_up"):
+        from acme.application import takeover
+
+        if not read and cmd.action in ("comment", "follow_up", *takeover.ACTIONS):
             if not allowed(db, actor, "contact", task["subject"], now):
                 return s._deny(db, actor, cid)
             if prior := replay(db, actor, key, digest, cid):
@@ -180,6 +195,9 @@ def execute(s, actor, cmd, rev, key, cid):
                     raise Stale
             elif not cmd.reason.strip():
                 raise ValueError
+            if cmd.action in takeover.ACTIONS:
+                if denial := takeover.apply(db, s, cmd, task, actor, key, cid, now):
+                    return denial
             db.execute("update task set revision=revision+1 where task_id=?", (tid,))
             result = dict(
                 task_id=tid,

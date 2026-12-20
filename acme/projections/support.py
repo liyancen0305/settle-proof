@@ -245,7 +245,7 @@ def browse(s, actor, scope, filters, cid):
                 return error("DENIED", cid)
             events = []
             for e in db.execute("""select event_id,invoice_id,version,actor_id,action,recorded_at from audit_event
-            where invoice_id is not null and entity not in ('support','usage') and mode in ('offline','live') order by event_id desc"""):
+            where (invoice_id is not null or entity='controls') and entity not in ('support','usage') and mode in ('offline','live') order by event_id desc"""):
                 inv = e["invoice_id"]
                 if not has("read", inv) or not has("audit", inv) or not has("evidence", inv):
                     continue

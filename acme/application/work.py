@@ -142,6 +142,7 @@ class Worker:
                 """update work set owner=?,epoch=epoch+1,expires=?,state='LEASED'
              where event_id=(select w.event_id from work w join invoice i using(invoice_id)
              where w.state in ('READY','RETRY_WAIT') and available<=? and (due is null or due<=?)
+             and (stage!='resume' or not (select paused from dispatch_control))
              and i.current_version=w.version and i.row_version=w.revision
              order by stage='recover' desc,event_id limit 1)
              and state in ('READY','RETRY_WAIT') returning *""",
@@ -194,6 +195,12 @@ class Worker:
             state = "DONE"
             reason = None
             if isinstance(result, Error):
+                if stage == "resume" and result.code == "PAUSED":
+                    db.execute(
+                        "update work set state='READY',attempts=attempts-1 where event_id=?",
+                        (job["event_id"],),
+                    )
+                    return result
                 reason = result.code
                 state = "NEEDS_HUMAN"
                 if result.retry_class == "retry":

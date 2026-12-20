@@ -313,6 +313,16 @@ def create_app(service, *, worker=True):
     def page(request: Request, invoice_id: str | None = None, version: int | None = None):
         sid = request.cookies.get(COOKIE)
         home = request.url.path == "/"
+        if home and service.app.settings.profile == Profile.PILOT:
+            if sid not in sessions:
+                sid = issue("editor")
+            originals = query(service, sessions[sid], kind="originals")
+            return cookie(
+                templates.TemplateResponse(
+                    request=request, name="blind.html", context=dict(originals=originals)
+                ),
+                sid,
+            )
         if home and set(request.query_params) - {"switched"}:
             raise Problem(422)
         if (
@@ -325,6 +335,8 @@ def create_app(service, *, worker=True):
         if not current:
             raise Problem(401)
         user = describe(current)
+        if service.app.settings.profile == Profile.PILOT:
+            raise Problem(403)
         rows = None
         if home:
             if "read" in user["capabilities"]:
@@ -377,8 +389,10 @@ def create_app(service, *, worker=True):
     from acme.entrypoints.operations import install
 
     install(app, service, describe, FIXTURES if demo else {})
+    from acme.entrypoints.controls import install as controls_routes
     from acme.entrypoints.support import install as support_routes
 
+    controls_routes(app, service, describe, FIXTURES if demo else {})
     support_routes(app, service, describe, FIXTURES if demo else {})
     from acme.entrypoints.receipts import install as receipts
     from acme.entrypoints.verification import install as reviewers

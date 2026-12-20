@@ -2,7 +2,7 @@
 {% block content %}
 <div class="receipt">
 <header><h1 id="title">Decision Receipt</h1><a href="/api/v1{{ link }}">JSON</a></header>
-{% if "audit" in user.capabilities %}<button id="audit-return">Return to Audit Trail</button>{% if r.run_id %} <a href="/replays/{{ r.run_id }}">Historical recording</a>{% endif %}{% endif %}
+{% if "audit" in user.capabilities %}<form action="/audit" method="get">{% for name,value in audit_filters %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}<button id="audit-return">Return to Audit Trail</button></form>{% if r.run_id %} <a href="/replays/{{ r.run_id }}">Historical recording</a>{% endif %}{% endif %}
 <p>{{ 'Historical' if o.historical else 'Current' }} · Version {{ o.version }} · Event {{ r.cutoff }} · {{ r.timestamp }} · {{ r.mode|title }} · {{ r.provenance.origin }} · Synthetic actors</p>
 <article><h2>Invoice Overview</h2>
 <strong>{{ money(o.amount_minor) }} · {{ o.supplier or 'Supplier unverified' }}</strong>
@@ -54,7 +54,7 @@ Original blocking flag {{ c.blocking }} · {{ c.cause or c.code }} · Waiting pa
 {% else %}Withheld{% endif %}</article>
 <article><h2>Approval &amp; Authorization</h2>
 {% if visible %}
-{% if a.effective %}<b>Required L{{ a.effective }}</b> · {{ a.reasons|join(' · ') }} · {{ a.policy }} · {{ a.obligations|join(' then ') }}{% if a.sampled is defined %} · Sampled {{ a.sampled }} (draw {{ a.draw }}, rate {{ a.rate }} per 10,000){% endif %}{% endif %}
+{% if a.effective %}<b>Required L{{ a.effective }}</b> · {{ a.reasons|join(' · ') }} · {{ a.policy }} · {{ a.obligations|join(' then ') }}{% if a.sampled is defined %} · Sampled {{ a.sampled }} (draw {{ a.draw }}, rate {{ a.rate }} per 10,000{% if a.effective_rate is defined %}, effective {{ a.effective_rate }}{% endif %}){% endif %}{% endif %}
 <p>{{ a.state }} · {{ a.owner or o.next_action }}{% if a.state=='AUTO_APPROVED' %} · {{ a.automation_scope }}{% endif %}</p>
 {% for d in a.decisions %}<p>{{ d.step }} · Staff ID {{ d.actor_id }} · {{ d.outcome }} · {{ d.recorded_at }} · {{ d.reason }} {{ d.requested or '' }}</p>{% endfor %}
 {% for note in a.notes %}<p>{{ note.action }} · {{ note.actor_id }} · {{ note.recorded_at }} · {{ note.reason }}</p>{% endfor %}

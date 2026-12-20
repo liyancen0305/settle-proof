@@ -1,6 +1,6 @@
 """Pinned business views. No trace or comparison endpoint."""
 
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from fastapi import Request, Response
 
@@ -51,12 +51,16 @@ def install(app, service, describe):
                 + urlencode(pin | dict(field=row["name"]))
             )
 
+        origin = str(request.base_url) + "audit?"
+        source = request.headers.get("referer", "")
+        filters = parse_qsl(urlsplit(source).query) if source.startswith(origin) else []
         return templates.TemplateResponse(
             request=request,
             name="receipt.html",
             context=dict(
                 user=describe(current),
                 actors={},
+                audit_filters=filters,
                 r=r,
                 o=r.overview,
                 a=r.approval,

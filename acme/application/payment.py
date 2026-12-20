@@ -259,6 +259,11 @@ class Operation:
             self.number = last["attempt_number"]
             self.fields = Payload(**{k: p[k] for k in Payload.model_fields})
             return
+        if control["paused"] and self.cmd.kind == "resume":
+            from acme.application.work import active
+
+            if active.get():
+                return error("PAUSED", self.cid)
         if self.cmd.kind in ("lookup", "recover") or control["paused"]:
             raise Stale
         r = approval.latest(db, self.subject)

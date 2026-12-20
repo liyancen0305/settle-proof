@@ -83,10 +83,17 @@ Next action ·
 {% if kind=='notifications' %}
 {% if not t.seen %}<form method="post" action="/api/v1/notifications/{{ t.notice_id }}/read">{{ keys(1) }}<button>Mark read</button></form>{% else %}Read{% endif %}
 {% elif t.status=='Open' %}
+{% if t.reasons %}<p>{{ t.reasons|join(' · ') }}</p>{% endif %}
+{% if t.handoff %}
+<p>AP handoff · {{ t.handoff.reason }} · Missing {{ t.handoff.missing }} · Review incomplete · Tokens used {{ t.handoff.usage.settled }} · Reserved {{ t.handoff.usage.pending }} · Remaining {{ t.handoff.usage.remaining }} · Contact IT for unresolved usage</p>
+<form method="post" action="/api/v1/tasks/{{ t.task_id }}/events">{{ keys(t.revision) }}
+<label>External case reference<input name="case_id" required></label>{{ reason() }}<button name="action" value="handoff">Record handoff</button><button name="action" value="external_payment">Investigate external payment</button></form>
+<form method="post" action="/api/v1/tasks/{{ t.task_id }}/events">{{ keys(t.revision) }}{{ reason() }}<button name="action" value="evidence">Record evidence</button><button name="action" value="manual_recommendation">Manual recommendation</button>{% if 'approve_ap' in user.capabilities %}<button name="action" value="reject">Reject invoice</button>{% endif %}<button name="action" value="resume_review">Resume missing review</button></form>
+{% endif %}
 {% if not t.owner %}<form method="post" action="/api/v1/tasks/{{ t.task_id }}/events">{{ keys(t.revision) }}{{ reason() }}<button name="action" value="claim">Claim</button></form>{% endif %}
 {% if 'assign' in user.capabilities %}<form method="post" action="/api/v1/tasks/{{ t.task_id }}/events">{{ keys(t.revision) }}<label>Staff ID<input name="staff_id" required></label>{{ reason() }}<button name="action" value="assign">{{ 'Reassign' if t.owner else 'Assign' }}</button></form>{% endif %}
 {% endif %}
-{% for e in t.history %}<p>{{ e.time }} · {{ e.actor }} · {{ e.previous_owner or 'Unassigned' }} → {{ e.owner }} · {{ e.reason }}</p>{% endfor %}
+{% for e in t.history %}<p>{{ e.time }} · {{ e.actor }} · {{ e.previous_owner or 'Unassigned' }} → {{ e.owner }} · {{ e.action }} {{ e.case_id or "" }} · {{ e.reason }}</p>{% endfor %}
 </article>{% else %}<p>No matching work.</p>{% endfor %}
 {% endif %}
 {% endblock %}

@@ -29,7 +29,7 @@ The importer requires an empty or identical destination under `data/invoices/` a
 ```sh
 .venv/bin/python tools/import_samples.py --verify-only
 .venv/bin/python main.py --help
-.venv/bin/python tools/check.py --through 15
+.venv/bin/python tools/check.py --through 16
 ```
 
 The gate runs Ruff and pytest with socket denial and deadlines. The intentional blocked socket produces a warning. Add `--junit PATH` for a persistent XML report at a fresh path. Prefer an external directory or `.acme-local/` for local runs.
@@ -69,6 +69,21 @@ The [operations tests](tests/stages/test_s15_operations.py) seed disposable fail
 
 ```sh
 .venv/bin/python -m pytest -q --disable-socket tests/stages/test_s15_operations.py
+```
+
+### Settings and emergency controls
+
+Use separate browser contexts for the two synthetic users. As **manager**, choose **Settings**, select the VP threshold and propose `10000000` USD cents with a reason. As **vp**, read the before and after values, then approve or reject. A stale proposal requires a new submission. To roll back, propose the previous value against the current revision. Global buffer decisions await calendar activation.
+
+For an Assisted pilot propose `Assisted` as the pilot stage. Set the cohort to a supplier ID such as `S05` and the sampling rate to `500` basis points before proposing `Limited`. Expanded also accepts `all`. Only a reviewed policy can broaden automation. Open cases retain stricter requirements. On **Tasks**, AP can record evidence, a manual recommendation or an external case reference for interrupted reviews. A reported external payment requires investigation. No handoff releases funds.
+
+As **it**, open **Settings** to inspect technical limits or **Pause automation** with an incident reason. Check outstanding payments independently. Use **Request resume** with recovery evidence. As **it_peer**, review the current incident and evidence before selecting **Approve resume**. Another pause invalidates the request. Resume leaves invoice holds intact.
+
+Shadow uses a separate local workspace. These commands collect an isolated Offline assessment and open the blind viewer in intake order. There is no identity switcher or comparison in this viewer.
+
+```sh
+.venv/bin/python main.py --shadow --invoice_path=data/invoices/invoice1.txt --workspace .acme-local/shadow
+.venv/bin/python main.py --shadow --serve --workspace .acme-local/shadow --port 8312
 ```
 
 ## Quick start

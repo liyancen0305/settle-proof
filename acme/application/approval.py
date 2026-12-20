@@ -166,6 +166,10 @@ def existing(db, cmd, actor, now):
 
 
 def bundle_for(db, service, subject, run_id, now):
+    from acme.application.takeover import blocked
+
+    if blocked(db, subject[0]):
+        raise Stale
     state = load(db, run_id)
     if not state or (state["invoice_id"], state["version"]) != subject:
         raise Stale
@@ -288,9 +292,23 @@ def bundle_for(db, service, subject, run_id, now):
         )
     ]
     exceptions = verification.exceptions(db, service, subject, now)
+    from acme.application.controls import effective
+    from acme.application.controls import policy as applicable
+
+    rules = applicable(db, row["canonical_id"])
+    thresholds = (
+        tuple(min(rule[k] for rule in rules) for k in ("l1_ceiling", "l2_ceiling"))
+        if rules
+        else None
+    )
     path = route(
         policy,
-        row["amount_minor"],
+        thresholds=thresholds,
+        risk=max(
+            (max(p["risk"], p["exception_floor"] if exceptions else 1) for p in rules),
+            default=1,
+        ),
+        cents=row["amount_minor"],
         currency=row["currency"],
         sealed=True,
         beneficiary=True,
@@ -303,13 +321,20 @@ def bundle_for(db, service, subject, run_id, now):
     if path.blockers or not row["due_date"]:
         raise Stale
     route_data = asdict(path)
+    if rules:
+        revision = effective(db, "business")[0]
+        route_data.update(
+            policy=f"business-v{revision}",
+            versions=list(range(revision - len(rules) + 1, revision + 1)),
+            automation_scope=rules[-1]["pilot"],
+        )
     if (
         path.disposition == "AUTO_APPROVED"
         and db.execute("pragma user_version").fetchone()[0] >= 11
     ):
-        rate = service.sample_rate
-        if type(rate) is not int or not 0 <= rate <= 10000:
+        if type(service.sample_rate) is not int or not 0 <= service.sample_rate <= 10000:
             raise Stale
+        rate = max([service.sample_rate] + [p["sample_rate"] for p in rules])
         sample = db.execute(
             "select draw,rate from sample where invoice_id=? and version=?", subject
         ).fetchone()
@@ -326,12 +351,38 @@ def bundle_for(db, service, subject, run_id, now):
         route_data.update(
             draw=draw, rate=original, sampled=draw < original or prior is not None
         )
+        if rules:
+            route_data["effective_rate"] = rate
+        extra = []
+        for p in rules:
+            if p["pilot"] == "Assisted":
+                extra.append("PILOT_REVIEW")
+            if (
+                p["pilot"] in ("Limited", "Expanded")
+                and p["cohort"] != row["supplier_id"]
+                and not (p["pilot"] == "Expanded" and p["cohort"] == "all")
+            ):
+                extra.append("OUTSIDE_COHORT")
+        if (
+            db.execute("pragma user_version").fetchone()[0] >= 13
+            and db.execute(
+                """with recursive family(id) as (select ? union select b.canonical_id from family
+        join invoice a on a.canonical_id=id join ruling r on a.invoice_id in (r.survivor,r.retired)
+        join invoice b on b.invoice_id in (r.survivor,r.retired))
+        select 1 from family join invoice on canonical_id=id join sample using(invoice_id)
+        left join scrutiny using(invoice_id,version) where sample.draw<sample.rate or scrutiny.rate is not null""",
+                (row["canonical_id"],),
+            ).fetchone()
+        ):
+            route_data["sampled"] = True
         if route_data["sampled"]:
+            extra.append("SAMPLE_REVIEW")
+        if extra:
             route_data.update(
                 disposition="WAIT_AP",
                 obligations=("AP",),
                 owner="AP",
-                reasons=(*path.reasons, "SAMPLED"),
+                reasons=(*path.reasons, *dict.fromkeys(extra)),
             )
     return dict(
         canonical_id=row["canonical_id"],
@@ -339,7 +390,7 @@ def bundle_for(db, service, subject, run_id, now):
         review=event["advice"],
         proposal=event["final"],
         mode=ctx.mode,
-        pilot=ctx.pilot,
+        pilot=rules[-1]["pilot"] if rules else ctx.pilot,
         exceptions=exceptions,
         editors=editors,
         route=route_data,

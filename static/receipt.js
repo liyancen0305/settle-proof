@@ -24,7 +24,3 @@ for(const field of document.querySelectorAll("[data-preview]")){
     }catch(e){if(e.name!=="AbortError")loc.textContent="Source unavailable";}
   };
 }
-
-document.querySelector("#audit-return")?.addEventListener("click", () => {
-  location.assign("/audit" + (sessionStorage.getItem("audit-filters") || ""));
-});

@@ -53,12 +53,17 @@ def route(
     verified_exception=False,
     risk=1,
     automatic=True,
+    thresholds=None,
 ):
     stops = list(blockers)
     reasons = []
     floor = None
     if type(cents) is int and cents > 0 and currency == "USD":
-        floor = minimum_tier(policy, cents)
+        floor = (
+            minimum_tier(policy, cents)
+            if thresholds is None
+            else 1 + sum(cents > t for t in thresholds)
+        )
         reasons.append(f"AMOUNT_L{floor}")
     else:
         stops.append("AMOUNT_UNVERIFIED")
@@ -85,11 +90,7 @@ def route(
         reasons.append(f"RISK_L{risk}")
     if not automatic:
         reasons.append("MANUAL_SCOPE")
-    level = (
-        max(risk, minimum_tier(policy, cents, edited=edited, exception=exception))
-        if floor
-        else None
-    )
+    level = max(risk, floor, 2 if edited or exception else 1) if floor else None
     steps = ("AP", "VP") if level == 3 else ("AP",) if level == 2 or not automatic else ()
     status = "NOT_STARTED" if stops else "WAIT_AP" if steps else "AUTO_APPROVED"
     return Route(

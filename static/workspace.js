@@ -15,5 +15,3 @@ window.addEventListener("pagehide", () => { document.body.hidden = true; });
 window.addEventListener("pageshow", event => {
   if (event.persisted) window.location.reload();
 });
-
-if (location.pathname === "/audit") sessionStorage.setItem("audit-filters", location.search);

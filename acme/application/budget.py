@@ -26,7 +26,18 @@ class Limits:
 DEFAULT = Limits()
 
 
+def configured(db, limits):
+    if db.execute("pragma user_version").fetchone()[0] >= 13:
+        from acme.application.controls import effective
+
+        revision, values = effective(db, "technical")
+        if revision:
+            return Limits(values["soft"], values["hard"], version=f"tokens-v{revision + 1}")
+    return limits
+
+
 def balance(db, invoice, limits=DEFAULT):
+    limits = configured(db, limits)
     settled, pending = db.execute(
         """
     with recursive family(id) as (
@@ -58,7 +69,8 @@ def reserve(db, invoice, call, ceiling, limits=DEFAULT):
     ):
         raise Exhausted
     db.execute(
-        "insert into allowance values(?,?,?,?)", (call, invoice, ceiling, limits.version)
+        "insert into allowance values(?,?,?,?)",
+        (call, invoice, ceiling, configured(db, limits).version),
     )
 
 

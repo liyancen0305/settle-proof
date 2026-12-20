@@ -30,6 +30,11 @@ def parse_args(argv=None):
     parser.add_argument("--port", type=int)
     parser.add_argument("--workspace", type=Path)
     parser.add_argument("--mode", choices=list(Mode), type=Mode, default=Mode.OFFLINE)
+    parser.add_argument(
+        "--shadow",
+        action="store_true",
+        help="Offline isolated assessment or blind original viewer",
+    )
     parser.add_argument("--isolated-eval", action="store_true")
     args = list(sys.argv[1:] if argv is None else argv)
     keys = [a.partition("=")[0] for a in args if a.startswith("--")]
@@ -43,6 +48,12 @@ def parse_args(argv=None):
         and parsed.mode != Mode.OFFLINE
     ):
         parser.error("invalid server configuration")
+    if parsed.shadow and (
+        parsed.mode != Mode.OFFLINE
+        or parsed.isolated_eval
+        or not (parsed.invoice_path or parsed.serve)
+    ):
+        parser.error("Shadow requires offline intake or viewer")
     if parsed.isolated_eval and not parsed.invoice_path:
         parser.error("evaluation requires intake")
     if parsed.scenario and parsed.mode != Mode.OFFLINE:
@@ -52,7 +63,9 @@ def parse_args(argv=None):
             2, "Invoice unavailable. Check --invoice_path and verify sample coverage.\n"
         )
     profile = (
-        Profile.SCENARIO
+        Profile.PILOT
+        if parsed.shadow
+        else Profile.SCENARIO
         if parsed.scenario
         else Profile.EVALUATION
         if parsed.isolated_eval
@@ -190,6 +203,20 @@ def main(argv=None, factory=compose):
                 return fail("INVALID_CONFIGURATION", 2)
             if args.invoice_path:
                 with args.invoice_path.open("rb") as source:
+                    if args.shadow:
+                        from acme.application.intake import Upload
+                        from acme.application.synchronous import require
+
+                        assessment = require(
+                            app.execute(
+                                app.fixture("manager"),
+                                Upload(args.invoice_path.name, source),
+                                0,
+                                correlation,
+                            )
+                        )
+                        emit("result", assessment_id=assessment["id"], pilot="Shadow")
+                        return 0
                     item, r = intake(app, args.invoice_path.name, source, turns=turns)
                 info = pick(
                     item.model_dump(mode="json"),

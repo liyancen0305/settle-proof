@@ -103,6 +103,7 @@ def begin(db, coord, model, rates, mocked, reserve, size, limit):
         raise ValueError
     call = opaque()
     ctx = coord.ctx
+    coord.required_tokens = size + limit + 1024 if mocked else None
     budget.reserve(
         db, ctx.invoice_id, call, size + limit + 1024 if mocked else None, coord.service.limits
     )

@@ -31,7 +31,7 @@ Outstanding payments {{ d.outstanding }} · Unknown {{ d.unknown }} · Investiga
 <h1 id="title">Audit Trail</h1>
 <form class="search">{% for k in ['invoice_id','version','actor','action','start','end'] %}<label>{{ k|replace('_',' ')|title }}<input name="{{ k }}" type="{{ 'date' if k in ('start','end') else 'text' }}" value="{{ request.query_params.get(k,'') }}"></label>{% endfor %}<button>Filter</button></form>
 {% for e in d.events %}<article>{{ e.recorded_at }} · {{ e.actor_id }} · {{ e.action }}<p>{{ e.invoice_id }} · Version {{ e.version }}</p>
-<a href="/invoices/{{ e.invoice_id }}/versions/{{ e.version }}/receipt?as_of_event_id={{ e.event_id }}">Receipt at event {{ e.event_id }}</a></article>{% else %}No visible events{% endfor %}
+{% if e.invoice_id %}<a href="/invoices/{{ e.invoice_id }}/versions/{{ e.version }}/receipt?as_of_event_id={{ e.event_id }}">Receipt at event {{ e.event_id }}</a>{% else %}Workspace control{% endif %}</article>{% else %}No visible events{% endfor %}
 {% elif kind=="feedback" %}
 <h1 id="title">Feedback</h1>
 {% for f in d['items'] %}<article>{{ f.id }} · {{ f.actor }} · {{ f.data.category }} · {{ f.data.cause }} · {{ f.data.target }} · {{ f.data.reason }} · Evidence {{ f.data.evidence }}

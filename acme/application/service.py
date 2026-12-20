@@ -52,6 +52,7 @@ class Error:
 
 
 ERRORS = {
+    "PAUSED": ("refresh", "Automation paused", "Await independent recovery approval"),
     "STORAGE_FAILURE": (
         "never",
         "Durable write unavailable",
@@ -95,7 +96,9 @@ def grant(db, actor, capability, subject, now, grant_id=None):
         and db.execute(
             """select 1 from invoice i join sample s using(invoice_id)
         where i.invoice_id=? and i.current_version=s.version
-        and (s.draw<s.rate or exists(select 1 from scrutiny t where t.invoice_id=s.invoice_id and t.version=s.version))
+        and (s.draw<s.rate or exists(select 1 from scrutiny t where t.invoice_id=s.invoice_id and t.version=s.version)
+        or exists(select 1 from authorization_basis b,json_each(b.bundle,'$.route.reasons') reason
+        where b.invoice_id=i.invoice_id and b.version=s.version and reason.value in ('OUTSIDE_COHORT','PILOT_REVIEW','SAMPLE_REVIEW')))
         and (exists(select 1 from audit_event e where e.invoice_id=i.invoice_id and e.action='intake.draft_created' and e.actor_id=?)
           or exists(select 1 from case_entry c where c.invoice_id=i.invoice_id and c.version=s.version
           and c.actor=? and json_extract(c.data,'$.kind')='clear_security'))""",
@@ -191,6 +194,16 @@ def freeze(db, invoice_id):
     from acme.application.approval import summarize
 
     summarize(db, subject, facts)
+    if (
+        row["workflow"] == "CLOSED"
+        and "approval" not in facts
+        and db.execute("pragma user_version").fetchone()[0] >= 13
+        and db.execute(
+            "select 1 from takeover where invoice_id=? and version=? and action='reject'",
+            subject,
+        ).fetchone()
+    ):
+        facts["approval"] = dict(state="REJECTED", reason="AP_REJECTION", decisions=[])
     if row["payment"] and db.execute("pragma user_version").fetchone()[0] >= 8:
         from acme.application import payment
 
@@ -312,6 +325,7 @@ class Service:
             actor = self._sessions.get(principal)
             from acme.application import (
                 batches,
+                controls,
                 coordinator,
                 intake,
                 matches,
@@ -319,6 +333,28 @@ class Service:
                 support,
             )
 
+            if self.app.settings.profile == "pilot":
+                from acme.application.shadow import assess
+
+                return assess(self, actor, command, expected_revision, command_id, cid)
+            if isinstance(command, controls.COMMANDS):
+                if self.app.settings.mode == Mode.REPLAY or self.app.settings.profile != "demo":
+                    return error("DENIED", cid)
+                return controls.execute(
+                    self,
+                    actor,
+                    type(command).model_validate(command),
+                    expected_revision,
+                    command_id,
+                    cid,
+                )
+            if (
+                isinstance(command, operations.TaskEvent)
+                and self.app.settings.mode == Mode.LIVE
+            ):
+                return operations.execute(
+                    self, actor, command, expected_revision, command_id, cid
+                )
             if (
                 isinstance(command, support.Lookup)
                 and self.app.settings.profile == "demo"
@@ -577,7 +613,13 @@ class Service:
             actor = self._sessions.get(principal)
             # Independent review has no paired, locked disclosure flow yet.
             if self.app.settings.profile == "pilot":
-                return error("DENIED", cid)
+                from acme.application.shadow import blind
+
+                return blind(self, actor, scope, filters, cid)
+            if filters == {"kind": "settings"} and scope == "workspace":
+                from acme.application.controls import read
+
+                return read(self, actor, cid)
             if isinstance(filters, dict) and filters.get("kind") in (
                 "health",
                 "audit",

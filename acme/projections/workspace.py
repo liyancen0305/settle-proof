@@ -69,6 +69,21 @@ def workspace(service, actor, filters, cid):
                 },
                 allowed_actions=["switch"] if service.app.settings.profile == "demo" else [],
             )
+            from acme.application.controls import effective, history
+
+            result["pause_revision"] = effective(db, "operate")[0]
+            result["pilot"] = effective(db, "business")[1]["pilot"]
+            if set(caps) & {"business", "technical", "operate"}:
+                result["navigation"]["Settings"] = "/settings"
+            if result["paused"] and "operate" in caps:
+                result["incident"] = next(
+                    (
+                        r["reason"]
+                        for r in reversed(history(db, "operate"))
+                        if r["action"] == "pause"
+                    ),
+                    "Legacy pause · Investigate before resume",
+                )
             if allowed(db, actor, "inspect_jobs", "*", now):
                 result["settlement_incidents"] = [
                     dict(row)
@@ -76,6 +91,12 @@ def workspace(service, actor, filters, cid):
                         "select case_id,incident,recorded from ruling where incident is not null order by recorded,case_id"
                     )
                 ]
+                result["settlement_incidents"].extend(
+                    dict(case_id=r[0], incident="EXTERNAL_PAYMENT_REPORTED", recorded=r[1])
+                    for r in db.execute(
+                        "select reference,recorded from takeover where action='external_payment'"
+                    )
+                )
                 result["dead_letters"] = [
                     dict(r)
                     for r in db.execute(

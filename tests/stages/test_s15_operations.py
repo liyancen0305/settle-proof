@@ -366,13 +366,20 @@ def test_t12_browser_ops(local_site, tmp_path, web_service):
             assert responses[0] == 409 and sorted(responses[1:]) in ([200, 409], [200, 412])
             page.reload()
             expect(page.locator("main")).to_contain_text("Linked repair")
-            page.wait_for_function(
-                """async () => {
-              const info=await (await fetch("/api/v1/ops/health")).json();
-              return info.jobs[0].repair?.state==="DONE" && info.outstanding===1;
-            }""",
-                timeout=20000,
-            )
+            # wait_for_function treats a Promise as truthy before it resolves.
+            # Await each health snapshot and bound the whole poll, including fetch.
+            assert page.evaluate("""async () => {
+                const signal = AbortSignal.timeout(20000);
+                while (!signal.aborted) {
+                    const response = await fetch("/api/v1/ops/health", {signal});
+                    if (!response.ok) throw Error("Health HTTP " + response.status);
+                    const info = await response.json();
+                    if (info.jobs[0].repair?.state === "DONE" && info.outstanding === 1)
+                        return true;
+                    await new Promise(requestAnimationFrame);
+                }
+                return false;
+            }""")
             job = read(web_service)["jobs"][0]
             assert job["attempts"] == 3 and job["repair"]["attempts"] == 1
             assert counts(web_service)[-2:] == (0, 0)
