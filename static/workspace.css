@@ -103,3 +103,4 @@ body.shadow { display:block }
 .shadow form,.shadow section { background:white; padding:1.5rem; margin:1rem 0; border-radius:.5rem }
 .shadow textarea { display:block; width:100%; min-height:6rem; font:inherit; margin:.4rem 0 1rem }
 .shadow table { display:block; overflow:auto }
+.figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.75rem;margin:1rem 0}.figures article,.figures label{min-width:0;overflow-wrap:anywhere}.figures input{width:100%}

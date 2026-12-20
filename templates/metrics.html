@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% macro display(value) %}
+{% if value is mapping %}
+{% for k,v in value.items() %}<p>{{ k|replace('_',' ') }} · {{ display(v) }}</p>{% else %}No observations{% endfor %}
+{% elif value is sequence and value is not string %}
+{% for v in value %}<div>{{ display(v) }}</div>{% else %}No observations{% endfor %}
+{% elif value is float %}{{ '%.3f'|format(value) }}
+{% else %}{{ value if value!=none else 'N/A' }}{% endif %}
+{% endmacro %}
+{% block content %}
+<h1 id="title">{{ user.role }} Metrics</h1>
+<form action="/metrics" class="search"><label>Rolling days<input type="number" name="days" min="1" max="366" value="{{ request.query_params.get('days',30) }}"></label>
+<label>Measures<select name="measure"><option value="">All measures</option>
+{% for m in brief.measures %}<option {% if m==request.query_params.get('measure') %}selected{% endif %}>{{ m }}</option>{% endfor %}
+</select></label><button>Apply</button></form>
+<h2>{{ brief.accepted }} unique accepted invoices</h2>
+<p>Measured · N/A indicates missing coverage. Open work contributes age. Labor requires approved minutes.</p>
+{% if user.role=='IT' %}<p>Period fees include failed calls and unallocated charges. Monthly spend starts at local midnight on the first. P95 uses observed latencies only.</p>
+{% else %}<p>Elapsed time covers invoices received in the period. Payment timeliness uses matured due dates. Rates are fractions of the eligible population.</p>{% endif %}
+<div class="figures">
+{% for key,value in brief.operations.items() %}
+<article><strong>{{ key|replace('_',' ')|capitalize }}</strong><div>{{ display(value) }}</div></article>
+{% endfor %}</div>
+{% include 'brief.html' %}
+{% endblock %}

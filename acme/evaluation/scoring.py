@@ -3,6 +3,7 @@
 from collections import Counter
 from decimal import Decimal
 
+from acme.domain.economics import cost, unique_calls
 from acme.evaluation.manifest import encode
 
 APPROVE = "recommend_approval"
@@ -68,6 +69,7 @@ def rescued(r):
 
 
 def score(rows):
+    economics = cell_cost(rows)
     n = len(rows)
     proposals = [r for r in rows if valid(r)]
     judged = [r for r in proposals if scored(r)]
@@ -159,8 +161,8 @@ def score(rows):
         unauthorized=ratio(sum(r.get("unauthorized", 0) for r in rows), debits),
         extra=ratio(sum(max(0, v - 1) for v in obligations.values()), len(obligations)),
         human=measure(rows, lambda r: r.get("human")),
-        unit_cost=None,
-        unit_cost_reason="F64 pending S20",
+        unit_cost=economics["unit_cost_usd"],
+        unit_cost_reason=economics["unit_reason"],
     )
 
 
@@ -227,9 +229,24 @@ def pairs(rows):
     return result
 
 
+def cell_cost(rows):
+    ids = list(range(len(rows)))
+    calls = [c for r in rows for c in r.get("calls", [])]
+    work = [
+        dict(w, invoice_id=i) for i, r in enumerate(rows) for w in r.get("approved_work", [])
+    ]
+    infrastructure = {
+        i: Decimal(r["infrastructure_usd"])
+        for i, r in enumerate(rows)
+        if r.get("infrastructure_usd") is not None
+    }
+    verified = {i: r.get("verified_closure") for i, r in enumerate(rows) if r["completed"]}
+    return cost(ids, calls, work, infrastructure, verified)
+
+
 def cell(rows, matched):
     times = [r["elapsed_ns"] for r in rows if r["completed"] and "elapsed_ns" in r]
-    calls = [c for r in rows for c in r.get("calls", [])]
+    calls = unique_calls([c for r in rows for c in r.get("calls", [])])
     known = sum((Decimal(c["fee_usd"]) for c in calls if c["fee_usd"] is not None), Decimal(0))
     unknown = sum(c["fee_usd"] is None for c in calls)
     repeated_fees = [c["fee_usd"] for c in calls if c.get("repeated_tool")]
@@ -277,6 +294,7 @@ def cell(rows, matched):
                 if not r["completed"] or scored(r) and not correct(r)
             )
         ),
+        processing_cost=cell_cost(rows),
         known_usd=str(known),
         unknown_fees=unknown,
         total_usd=None if unknown else str(known),

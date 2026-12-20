@@ -16,8 +16,8 @@ DESTINATIONS = {
     "Notifications": ("verify", "/notifications"),
     "Approvals": ("approve_ap", "/approvals"),
     "Payments": ("schedule", None),
-    "Metrics": ("finance", None),
-    "Business Simulator": ("finance", None),
+    "Metrics": ("read", "/metrics"),
+    "Business Simulator": ("read", "/simulator"),
     "Audit Trail": ("audit", "/audit"),
     "IT Home": ("inspect_jobs", "/ops"),
     "Settings": ("configure", None),
@@ -71,6 +71,10 @@ def workspace(service, actor, filters, cid):
             )
             from acme.application.controls import effective, history
 
+            if "inspect_jobs" in caps:
+                result["navigation"].update(
+                    {"Metrics": "/metrics", "Business Simulator": "/simulator"}
+                )
             result["pause_revision"] = effective(db, "operate")[0]
             result["pilot"] = effective(db, "business")[1]["pilot"]
             if "evidence" in caps or "query_bank" in caps:

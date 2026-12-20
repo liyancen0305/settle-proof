@@ -219,3 +219,9 @@ The default [manifest](data/evaluation/manifest.json) expands the 19 attested of
 The report’s **Within C** section separates pre-policy corrections, regressions, incomplete reviews and synthetic probes. Missing prices and nonpositive improvements leave cost per net correction unavailable. See [the assessment contract](docs/implementation-notes.md#s19-review-and-blind-assessment) for sampling, evidence and disclosure rules.
 
 Each invocation prints its generation, manifest fingerprint and archive path. The private POSIX workspace retains complete generations and atomically switches the current report link. See [the evaluation contract](docs/implementation-notes.md#s18-f70f72) for row fields, denominators and the dormant Live guard.
+
+### Cash, operating metrics and private scenarios
+
+In the local demo, switch to **CFO** and select a date in **Monday Morning Brief**. Choose a cash category to see the supporting invoices, then open a Decision Receipt. The weekly total includes its settled portion. The 7-day outlook is part of the 30-day outlook. Do not add these figures together.
+
+**Metrics** defaults to 30 rolling days. AP can compare tasks with unique invoices, VP can check waits, IT can reconcile attempts and fees, and auditors can inspect evidence coverage. **Business Simulator** takes private assumptions for one horizon. For example, enter 12 months, 200000 of duplicate losses, 40 percent reduction and 60000 of implementation expense. The hypothetical net benefit is USD 20,000. [Report definitions](docs/implementation-notes.md#s20-cash-and-processing-cost) and [redacted examples](examples/finance.md) describe exclusions and missing evidence.

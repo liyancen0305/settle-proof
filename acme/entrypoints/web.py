@@ -330,7 +330,18 @@ def create_app(service, *, worker=True):
                 ),
                 sid,
             )
-        if home and set(request.query_params) - {"switched"}:
+        if home and (
+            len(request.query_params.multi_items()) != len(request.query_params)
+            or set(request.query_params)
+            - {
+                "switched",
+                "week",
+                "cursor",
+                "cutoff",
+                "as_of",
+                "bucket",
+            }
+        ):
             raise Problem(422)
         if (
             sid not in sessions
@@ -345,7 +356,15 @@ def create_app(service, *, worker=True):
         if service.app.settings.profile == Profile.PILOT:
             raise Problem(403)
         rows = None
-        if home:
+        brief = None
+        if home and {"read", "finance"} <= set(user["capabilities"]):
+            brief = query(
+                service,
+                current,
+                kind="brief",
+                **{k: v for k, v in request.query_params.items() if k != "switched"},
+            )
+        elif home:
             if "read" in user["capabilities"]:
                 rows = query(service, current, kind="invoices", limit=10)
         else:
@@ -376,6 +395,7 @@ def create_app(service, *, worker=True):
                     actors=FIXTURES if demo else {},
                     command_id=opaque(),
                     home=home,
+                    brief=brief,
                     detail=invoice_id,
                     view=checked(
                         service.query(
@@ -397,9 +417,11 @@ def create_app(service, *, worker=True):
 
     install(app, service, describe, FIXTURES if demo else {})
     from acme.entrypoints.controls import install as controls_routes
+    from acme.entrypoints.finance import install as finance_routes
     from acme.entrypoints.payments import install as payment_routes
     from acme.entrypoints.support import install as support_routes
 
+    finance_routes(app, service, describe, FIXTURES if demo else {})
     payment_routes(app, service, describe, FIXTURES if demo else {})
     controls_routes(app, service, describe, FIXTURES if demo else {})
     support_routes(app, service, describe, FIXTURES if demo else {})

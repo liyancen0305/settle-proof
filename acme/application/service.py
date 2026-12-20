@@ -343,6 +343,10 @@ class Service:
                 from acme.application.shadow import assess
 
                 return assess(self, actor, command, expected_revision, command_id, cid)
+            from acme.application import finance
+
+            if isinstance(command, finance.TYPES):
+                return finance.execute(self, actor, command, expected_revision, command_id, cid)
             from acme.application import payment_actions
 
             if isinstance(command, (payment_actions.Note, payment_actions.Reschedule)):
@@ -634,6 +638,14 @@ class Service:
                 from acme.application.assessment import read as blind
 
                 return blind(self, actor, scope, filters, cid)
+            if isinstance(filters, dict) and filters.get("kind") in (
+                "brief",
+                "metrics",
+                "scenario",
+            ):
+                from acme.projections.finance import report
+
+                return report(self, actor, scope, filters, cid)
             if filters == {"kind": "payments"} and scope == "workspace":
                 from acme.projections.payments import browse
 

@@ -2,13 +2,15 @@
 {% block content %}
 {% set heading={'IT':'Worker operations','VP':'Approval overview','CFO':'Financial overview','Auditor':'Invoice register'} %}
 <header><h1 id="title">{{ (rows.business_number or 'Invoice') if detail else heading.get(user.role,'AP work queue') if home else 'Invoices' }}</h1>
-{% if home and rows %}<a class="action" href="/invoices">Search invoices</a>
+{% if home and (rows or brief) %}<a class="action" href="/invoices">Search invoices</a>
 {% elif detail %}<a href="/invoices">All invoices</a>
 {% elif home %}<a href="/">Refresh</a>{% endif %}
 </header>
+{% if brief %}{% include "brief.html" %}{% endif %}
 {% if home and "verify" in user.capabilities %}<p><a href="/tasks?status=Open">Open tasks by priority</a> · <a href="/notifications">Assignment history and requests</a></p>{% endif %}
 {% if not detail and "edit" in user.capabilities %}{% include "upload.html" %}{% endif %}
-{% if not rows %}
+{% if brief %}
+{% elif not rows %}
 {% if user.dead_letters is defined %}
 {% for issue in user.settlement_incidents %}<article>AP and IT investigation · {{ issue.incident }} · Case {{ issue.case_id }} · {{ issue.recorded }}</article>{% endfor %}
 <h2>{{ user.dead_letters|length }} exhausted jobs</h2>

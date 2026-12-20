@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 id="title">Business Simulator</h1>
+<p>Private assumptions · USD across one horizon. Exclude holds and overlapping losses. Enter each incremental cost once. Capacity and avoided hiring hours are hypothetical.</p>
+{% if result %}
+<h2>Estimated scenario · {{ result.horizon_months }} months</h2>
+<p>N/A means missing inputs or a zero base. {% if result.infeasible %}<strong>Uniform improvement above 100% is infeasible.</strong>{% endif %}</p>
+<div class="figures">{% for k,v in result.items() if k not in ['method','infeasible','horizon_months'] %}<article>{{ k|replace('_',' ')|capitalize|replace('usd','USD')|replace('pct','%') }}<h3>{{ v if v!=none else 'N/A' }}</h3></article>{% endfor %}</div>
+<p>Gross benefit applies the chosen reductions to covered losses only. Net benefit deducts implementation and operations once. The uniform hurdle is incremental spending divided by the covered base.</p>
+<a href="/simulator">New scenario</a>
+{% else %}
+{% macro field(key,label,required=false) %}
+<label>{{ label }}<input type="number" step="any" name="{{ key }}" {% if required %}required{% endif %}></label>
+{% endmacro %}
+<form action="/api/v1/scenarios/preview" method="post" autocomplete="off">
+<input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="command_id" value="{{ command_id }}">
+<h2>Addressable losses and expense</h2>
+<p>Enter the horizon, duplicate base, reduction and implementation cost. Use zero for a known zero. Leave unknown allocation blank.</p>
+<div class="figures">
+{{ field('horizon_months','Horizon in months (1–120)',true) }}
+{{ field('duplicate_usd','Duplicate losses (USD)',true) }}
+{{ field('duplicate_pct','Duplicate reduction (%)',true) }}
+{{ field('implementation_usd','Implementation (USD)',true) }}
+{{ field('other_exclusive_usd','Other distinct losses (USD)') }}
+{{ field('other_pct','Other reduction (%)') }}
+{{ field('unallocated_usd','Unallocated loss (USD)') }}
+{{ field('incremental_operations_usd','Extra operations (USD)') }}
+</div>
+<h2>Growth and staffing</h2>
+<p>Convert business growth into an explicit invoice growth assumption. Use 0% for flat volume. Available hours cover the same horizon.</p>
+<div class="figures">
+{{ field('invoices','Baseline invoice count') }}
+{{ field('business_growth_pct','Business growth (%)') }}
+{{ field('invoice_growth_pct','Invoice growth (%)') }}
+{{ field('before_minutes_each','Current minutes per invoice') }}
+{{ field('after_minutes_each','Proposed minutes per invoice') }}
+{{ field('available_hours','Available hours') }}
+</div>
+<h2>Separate batch example</h2>
+<p>Use totals across the batch. Released capacity does not enter the net benefit calculation.</p>
+<div class="figures">
+{{ field('hourly_usd','Loaded hourly rate (USD)') }}
+{{ field('batch_extra_usd','Extra review fee (USD)') }}
+{{ field('batch_saved_minutes','Minutes saved per batch') }}
+</div>
+<button>Preview scenario</button></form>
+{% endif %}
+{% endblock %}

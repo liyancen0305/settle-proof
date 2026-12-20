@@ -1,0 +1,56 @@
+from fastapi import Request
+
+from acme.adapters.storage import opaque
+from acme.domain.economics import Scenario
+from acme.entrypoints.web import Problem, mutation, query, templates
+
+
+def install(app, service, describe, actors):
+    def render(request, current, name, **data):
+        return templates.TemplateResponse(
+            request=request,
+            name=name,
+            context=dict(user=describe(current), actors=actors, command_id=opaque(), **data),
+        )
+
+    @app.get("/api/v1/brief")
+    @app.get("/api/v1/metrics")
+    @app.get("/metrics")
+    def read(request: Request):
+        current = app.state.session(request)
+        params = request.query_params
+        if len(params) != len(params.multi_items()) or set(params) - {
+            "week",
+            "as_of",
+            "bucket",
+            "days",
+            "measure",
+            "cursor",
+            "limit",
+            "cutoff",
+        }:
+            raise Problem(422)
+        result = query(service, current, kind=request.url.path.split("/")[-1], **dict(params))
+        if request.url.path.startswith("/api"):
+            return result
+        return render(request, current, "metrics.html", brief=result)
+
+    @app.get("/simulator")
+    def simulator(request: Request):
+        current = app.state.session(request)
+        if request.query_params or "Business Simulator" not in describe(current).get(
+            "navigation", {}
+        ):
+            raise Problem(403)
+        return render(request, current, "simulator.html", result=None)
+
+    @app.post("/api/v1/scenarios/preview")
+    async def preview(request: Request):
+        current = app.state.session(request)
+        if request.query_params:
+            raise Problem(422)
+        scenario, _, form = await mutation(request, current, Scenario, edit=False)
+        result = query(service, current, kind="scenario", inputs=scenario.model_dump())
+        if form:
+            return render(request, current, "simulator.html", result=result)
+        return result

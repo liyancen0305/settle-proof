@@ -113,6 +113,8 @@ def open_task(db, subject, kind, version, event, task=None):
         "insert or ignore into task(task_id,subject,kind,version,opened) values(?,?,?,?,?)",
         (task, subject, kind, version, now),
     ).rowcount:
+        if db.execute("pragma user_version").fetchone()[0] >= 16:
+            db.execute("insert into task_transition values(?,'opened',?)", (task, event))
         for (actor,) in db.execute(
             "select distinct actor_id from grant_record where capability='verify'"
         ):
@@ -143,6 +145,8 @@ def sync(db, f, event, state):
                 "update task set closed=(select recorded_at from audit_event where event_id=?),revision=revision+1 where task_id=?",
                 (event, task),
             )
+            if db.execute("pragma user_version").fetchone()[0] >= 16:
+                db.execute("insert into task_transition values(?,'closed',?)", (task, event))
     for kind in sorted(kinds):
         open_task(db, invoice, kind, version, event)
 

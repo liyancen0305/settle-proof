@@ -438,3 +438,12 @@ create table audit_frame(id text primary key, seed integer, population text, rec
 """
 for table in ("frozen_case", "assignment", "response", "ai_lock", "audit_frame"):
     BLIND += prohibit(table, "update") + prohibit(table, "delete")
+
+REPORTING = """
+create table task_transition(
+ task_id text references task,phase text check(phase in ('opened','closed')),
+ event_id integer not null references audit_event,primary key(task_id,phase)
+) strict;
+create unique index synthetic_source on audit_event(subject) where entity='synthetic_finance';
+"""
+REPORTING += prohibit("task_transition", "update") + prohibit("task_transition", "delete")

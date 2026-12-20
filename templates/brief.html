@@ -1,0 +1,39 @@
+{% if brief.kind=='brief' %}
+<h2>Monday Morning Brief</h2>
+<form method="get" action="/"><label>Week containing<input name="week" type="date" required value="{{ brief.local_start }}"></label><button>Show week</button></form>
+{% endif %}
+<p>{{ brief.period }} · {% if brief.kind=='brief' %}{{ brief.local_start }} to {{ brief.local_end }}{% else %}{{ brief.start }} to {{ brief.end_exclusive }}{% endif %} (end exclusive) · {{ brief.zone }}<br>As of {{ brief.as_of }} · Event {{ brief.cutoff }} · {{ brief.provenance }} · {{ brief.policies|join(", ") }}</p>
+{% if brief.totals_minor is defined %}
+{% set t=brief.totals_minor %}
+<div class="figures">
+{% for label,k in [('Scheduled','scheduled'),('Settled portion','settled'),('Due and unscheduled','due_unscheduled'),('Overdue unpaid','overdue'),('Blocked exposure','blocked')] %}<article><a href="{{ request.url.include_query_params(bucket=k,cursor=0,cutoff=brief.cutoff,as_of=brief.report_at) }}">{{ label }}</a><h3>{{ money(t[k]) }}</h3></article>{% endfor %}
+<article><a href="{{ request.url.include_query_params(bucket='pending_l3',cursor=0,cutoff=brief.cutoff,as_of=brief.report_at) }}">Pending L3</a><h3>{{ brief.pending_l3 }}</h3></article></div>
+<p>Categories overlap. Known amounts only. {{ brief.counts.get('missing_amount',0) }} amounts missing · {{ brief.counts.get('unknown_payment',0) }} awaiting confirmation · {{ brief.counts.get('missing_due',0) }} missing due dates.</p>
+<h2>Outlook from cutoff</h2>
+{% for n in ['7','30'] %}<article>{{ n }} days · <a href="{{ request.url.include_query_params(bucket='due_'+n,cursor=0,cutoff=brief.cutoff,as_of=brief.report_at) }}">By due date</a> <b>{{ money(t['due_'+n]) }}</b> · <a href="{{ request.url.include_query_params(bucket='plan_'+n,cursor=0,cutoff=brief.cutoff,as_of=brief.report_at) }}">By plan date</a> <b>{{ money(t['plan_'+n]) }}</b></article>{% endfor %}
+<p>The 30 days include the first 7. Disputed open obligations are excluded.</p>
+{% for group in brief.disputes %}<article>Disputed · {{ group.owner }} {% for d in group.alternatives %}<a href="{{ d.url }}">Alternative {{ money(d.amount_minor) }} · {{ d.invoice_id }}</a> {% endfor %}</article>{% endfor %}
+{% set cost=brief.cost %}
+<h2>Estimated Total Processing Cost</h2>
+<article>{{ cost.obligations }} received in period · USD {{ cost.estimated_total_usd or 'N/A' }} · Per verified correct closure {{ cost.unit_cost_usd or 'N/A' }} ({{ cost.verified_correct }} verified)
+<p>Known USD {{ cost.known_usd }} · Model {{ cost.fees_usd }} · Infrastructure {{ cost.infrastructure_usd or 'N/A' }} · Approved labor {{ cost.labor_usd or 'N/A' }}. {{ cost.unit_reason or '' }}</p>
+Unallocated fees {{ money(cost.unlinked_fees_minor) }} · Synthetic finance evidence · Realized loss {{ money(cost.loss.realized_minor) if cost.loss.realized_minor!=none else 'N/A' }} · Verified prevention {{ money(cost.loss.prevented_minor) if cost.loss.prevented_minor!=none else 'N/A' }}<details><summary>Coverage and assumptions</summary>
+<p>{{ cost.attempts }} calls · {{ cost.unpriced }} unpriced · {{ cost.approved_minutes if cost.approved_minutes!=none else 'N/A' }} approved minutes, including {{ cost.rework_minutes if cost.rework_minutes!=none else 'N/A' }} minutes of rework.</p>
+{% for source,n in cost.get('fee_sources',{}).items() %}<p>{{ source }} fees · {{ n }} attempts</p>{% endfor %}
+{% for v in cost.get('price_versions',[]) %}<p>Estimated fee schedule effective {{ v }}</p>{% endfor %}
+{% for rate in cost.rate_sources %}<p>Synthetic rate · {{ rate.source }} · {{ rate.role }} · {{ money(rate.hourly_minor) if rate.hourly_minor!=none else 'N/A' }} per hour</p>{% endfor %}
+{% for e in cost.loss.evidence %}<p>{{ e.kind|title }} · {{ money(e.amount_minor) }} · {{ e.service_date }} · {{ e.evidence_id }} · Event {{ e.event_id }}{% if e.basis %} · {{ e.basis }}{% endif %}</p>{% endfor %}
+</details></article>
+{% endif %}
+{% if brief.detail is defined %}
+<h2>{{ 'Requires Attention' if brief.kind=='brief' else 'Invoice detail' }}</h2>
+{% if brief.bucket %}<p>Showing {{ brief.bucket|replace('_',' ') }} only · <a href="{{ request.url.remove_query_params(['bucket','cursor']) }}">All receipts</a></p>{% endif %}
+{% if brief.kind=='brief' and not brief.bucket and not brief.detail|selectattr('attention')|list %}<p>No exceptions on this page.</p>{% endif %}
+{% for d in brief.detail %}
+{% if brief.kind=='brief' and not brief.bucket and not d.attention and (loop.first or loop.previtem.attention) %}<h2>Other commitments and settlements</h2>{% endif %}
+<article><a href="{{ d.url }}">Decision Receipt · {{ d.invoice_id }} v{{ d.version }}</a> · <b>{{ money(d.amount_minor) }}</b>
+<p>{{ d.issue }} · {{ d.age_hours }} hours in state · {{ d.buckets|join(' / ')|replace('_',' ') }}</p>
+Due {{ d.due or 'N/A' }} · Planned {{ d.plan or 'N/A' }} · Settled {{ d.actual or 'N/A' }}{% if d.days_late!=none %} · {{ d.days_late }} days relative to due date{% endif %}</article>
+{% else %}<p>No invoices in this view.</p>{% endfor %}
+{% if brief.next_cursor %}<a href="{{ request.url.include_query_params(cursor=brief.next_cursor,cutoff=brief.cutoff,as_of=brief.report_at) }}">More receipts</a>{% endif %}
+{% endif %}
