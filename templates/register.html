@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block content %}
+{% set q=request.query_params %}
+<header><h1 id="title">Invoices</h1>{% if rows.export %}<a href="/exports/invoices.csv?{{ q }}">Export Filtered CSV</a>{% endif %}</header>
+<nav class="shortcuts">{% for item in rows.shortcuts %}<a href="/invoices?shortcut={{ item|urlencode }}" {% if item==q.shortcut %}aria-current="page"{% endif %}>{{ item }}</a>{% endfor %}</nav>
+<form class="search">
+{% if q.shortcut %}<input type="hidden" name="shortcut" value="{{ q.shortcut }}">{% endif %}
+{% for k,label in [('number','Invoice number'),('supplier','Supplier'),('minimum','Minimum USD'),('maximum','Maximum USD'),('start','Due from'),('end','Due through'),('assigned','Assigned To')] %}
+<label>{{ label }}<input name="{{ k }}" type="{{ 'date' if k in ('start','end') else 'text' }}" value="{{ q.get(k,'') }}"></label>
+{% endfor %}
+{% for k,options in [('approval',['WAIT_AP','WAIT_VP','APPROVED','AUTO_APPROVED','RETURNED','REJECTED','NOT_STARTED','INVALIDATED']),('payment',['NOT_CREATED','PLANNED','PAID','RETRYABLE','UNKNOWN','DISPATCHING','FAILED','CANCELLED']),('priority',['Urgent','High','Normal','Not assessed']),('level',['1','2','3'])] %}
+<label>{{ k|title }}<select name="{{ k }}"><option value="">All</option>{% for v in options %}<option value="{{ v }}" {% if q.get(k)==v %}selected{% endif %}>{{ human(v) }}</option>{% endfor %}</select></label>{% endfor %}
+<button>Filter</button><a href="/invoices">Clear</a></form>
+<h2>{{ rows.total }} matching invoices</h2>
+{% set cols=[('invoice_number','Invoice'),('supplier','Supplier'),('amount_minor','Amount'),('priority','Priority'),('due_date','Due Date'),('approval','Approval Status'),('payment','Payment Status')] %}
+<nav class="shortcuts">Sort by {% for k,label in cols %}<a href="{{ request.url.include_query_params(sort=k,direction='desc' if q.get('sort')==k and q.get('direction')!='desc' else 'asc',cursor=0) }}">{{ label }} {{ '↓' if q.direction=='desc' else '↑' if q.sort==k else '' }}</a>{% endfor %}</nav>
+{% for r in rows['items'] %}
+<article><div class="facts">
+{% for k,label in cols %}<div><small>{{ label }}</small>{% if k=='invoice_number' %}<a href="/invoices/{{ r.invoice_id }}/versions/{{ r.version }}">{{ r[k] or 'View invoice' }}</a>{% elif k=='amount_minor' %}{{ money(r[k]) }}{% elif k in ('approval','payment') %}{{ human(r[k]) }}{% else %}{{ r[k] or 'Unknown' }}{% endif %}</div>{% endfor %}
+<div><small>Evidence</small><a target="_blank" rel="noopener" href="/invoices/{{ r.invoice_id }}/versions/{{ r.version }}/receipt?as_of_event_id={{ r.event }}">Decision Receipt ↗</a></div>
+</div><details><summary>Details</summary>Assigned to {{ r.assigned }} · Level {{ r.level or 'Unknown' }} · Scheduled {{ r.scheduled or 'No plan' }}
+{% if user.role=='Auditor' %}<a href="/audit?invoice_id={{ r.invoice_id }}">Version history and overrides</a>{% endif %}</details></article>{% endfor %}
+{% if rows.cursor %}<a href="{{ request.url.include_query_params(cursor=rows.cursor) }}">Next invoices</a>{% endif %}
+{% endblock %}

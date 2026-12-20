@@ -657,6 +657,14 @@ class Service:
                 from acme.projections.finance import report
 
                 return report(self, actor, scope, filters, cid)
+            if (
+                scope == "workspace"
+                and isinstance(filters, dict)
+                and filters.get("kind") == "register"
+            ):
+                from acme.projections.register import register
+
+                return register(self, actor, filters, cid)
             if filters == {"kind": "payments"} and scope == "workspace":
                 from acme.projections.payments import browse
 

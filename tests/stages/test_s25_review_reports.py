@@ -41,6 +41,8 @@ def test_scoped_pdf(tmp_path):
             ("auditor", "/audit", "audit", "Invoice Audit Report"),
         ):
             await switch(client, actor)
+            assert (await client.get("/invoices?limit=1")).status_code == 200
+            assert (await client.get("/exports/invoices.csv")).status_code == 200
             url = link(await client.get(path), name).replace(".csv", ".pdf")
             response = await client.get(url)
             assert response.status_code == 200

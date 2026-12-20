@@ -357,6 +357,35 @@ def create_app(service, *, worker=True, approval_demo=False):
             raise Problem(403)
         return PlainTextResponse((PROJECT / "docs/it-runbook.md").read_text(encoding="utf-8"))
 
+    @app.get("/exports/invoices.csv")
+    def register_export(request: Request):
+        from fastapi import Response
+
+        from acme.entrypoints.exports import serialize
+
+        data = register_query(request, session(request), True)
+        columns = "invoice_number supplier amount_minor priority due_date approval payment assigned level scheduled version event".split()
+        return Response(
+            serialize(columns, data["items"]),
+            media_type="text/csv",
+            headers={
+                "Content-Disposition": "attachment; filename=invoices.csv",
+                "Cache-Control": "private, no-store",
+            },
+        )
+
+    def register_query(request, current, download):
+        params = request.query_params
+        if len(params) != len(params.multi_items()) or {"download", "kind"} & set(params):
+            raise Problem(422)
+        return query(
+            service,
+            current,
+            kind="register",
+            download=download,
+            **{k: v for k, v in params.items() if v},
+        )
+
     @app.get("/completed")
     def completed(request: Request, search: str = ""):
         from acme.application.service import allowed
@@ -449,6 +478,17 @@ def create_app(service, *, worker=True, approval_demo=False):
                 current,
                 kind="brief",
                 **{k: v for k, v in request.query_params.items() if k != "switched"},
+            )
+        elif request.url.path == "/invoices" and user["role"] in ("CFO", "Auditor"):
+            return templates.TemplateResponse(
+                request=request,
+                name="register.html",
+                context=dict(
+                    user=user,
+                    actors=FIXTURES if demo else {},
+                    command_id=opaque(),
+                    rows=register_query(request, current, False),
+                ),
             )
         elif home and "inspect_jobs" in user["capabilities"]:
             return cookie(
