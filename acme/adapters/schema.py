@@ -308,3 +308,27 @@ create unique index single_debit on journal(payment_id) where outcome='PAID';
 """
 for table in ("ledger", "transfer", "journal"):
     BANK += prohibit(table, "update") + prohibit(table, "delete")
+
+WORK = (
+    """
+create table heartbeat(worker text primary key, seen text not null) strict;
+create table identity_switch(id text primary key, previous text not null, actor text not null, at text not null) strict;
+create table work(
+ event_id integer primary key references audit_event, invoice_id text not null,
+ version integer not null, revision integer not null, stage text not null,
+ checkpoint integer not null, run_id text, state text not null check(state in
+ ('READY','LEASED','DONE','RETRY_WAIT','NEEDS_HUMAN','DEAD_LETTER')),
+ owner text, epoch integer not null default 0, expires real, attempts integer not null default 0
+ check(attempts between 0 and 3), available real not null default 0, due text, reason text,
+ unique(invoice_id,version,revision)) strict;
+create index work_ready on work(state,available);
+create table pending_work(event_id integer primary key) strict;
+create trigger enqueue after insert on audit_event
+ when new.invoice_id is not null and new.entity in ('invoice','run','payment')
+ begin insert into pending_work values(new.event_id); end;
+insert into pending_work select max(event_id) from audit_event where invoice_id is not null
+ and entity in ('invoice','run','payment') group by invoice_id;
+"""
+    + prohibit("identity_switch", "update")
+    + prohibit("identity_switch", "delete")
+)

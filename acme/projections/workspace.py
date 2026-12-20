@@ -1,0 +1,139 @@
+"""Scoped, current web projections. No source or trace fields cross this boundary."""
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from acme.adapters.storage import FIXTURES
+from acme.application.service import allowed, error, project
+from acme.domain.records import Key, Workflow
+from acme.projections.receipt import Selection, build
+
+DESTINATIONS = {
+    "Home": (None, "/"),
+    "Invoices": ("read", "/invoices"),
+    "Approvals": ("approve_ap", None),
+    "Payments": ("schedule", None),
+    "Metrics": ("finance", None),
+    "Business Simulator": ("finance", None),
+    "Audit Trail": ("audit", None),
+    "Settings": ("configure", None),
+}
+
+
+class Browse(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    kind: Literal["session", "invoices", "detail"]
+    cursor: int = Field(default=0, ge=0, lt=2**31)
+    limit: int = Field(default=25, ge=1, le=100)
+    number: str | None = Field(default=None, min_length=1, max_length=96)
+    supplier: str | None = Field(default=None, min_length=1, max_length=96)
+    owner: str | None = Field(default=None, min_length=1, max_length=96)
+    priority: Literal["held", "routine"] | None = None
+    state: Workflow | None = None
+    invoice_id: Key | None = None
+
+
+def workspace(service, actor, filters, cid):
+    q = Browse.model_validate(filters)
+    if actor not in FIXTURES:
+        return error("DENIED", cid)
+    with service.stores.connect() as db, db:
+        db.execute("begin")
+        now = service._now()
+        caps = sorted(
+            {
+                cap
+                for cap, scope in db.execute(
+                    "select capability,scope from grant_record where actor_id=?", (actor,)
+                )
+                if allowed(db, actor, cap, scope, now)
+            }
+        )
+        if q.kind == "session":
+            result = dict(
+                actor=actor,
+                role=FIXTURES[actor][0],
+                capabilities=caps,
+                mode=service.app.settings.mode,
+                profile=service.app.settings.profile,
+                paused=bool(db.execute("select paused from dispatch_control").fetchone()[0]),
+                navigation={
+                    name: url
+                    for name, (cap, url) in DESTINATIONS.items()
+                    if url and (not cap or cap in caps)
+                },
+                allowed_actions=["switch"] if service.app.settings.profile == "demo" else [],
+            )
+            if allowed(db, actor, "inspect_jobs", "*", now):
+                result["dead_letters"] = [
+                    dict(r)
+                    for r in db.execute(
+                        "select event_id,stage,reason,owner,checkpoint,attempts from work where state='DEAD_LETTER' order by event_id"
+                    )
+                ]
+            return result
+        if q.kind == "detail" and not q.invoice_id:
+            raise ValueError
+        if q.kind == "invoices" and "read" not in caps:
+            return error("DENIED", cid)
+        items = []
+        total = held = waiting_vp = planned = 0
+        for invoice, version in db.execute(
+            """select invoice_id,current_version from invoice
+           where (? is null or invoice_id=?) order by received_at desc,invoice_id""",
+            (q.invoice_id, q.invoice_id),
+        ):
+            if not allowed(db, actor, "read", invoice, now):
+                continue
+            event = db.execute(
+                """select after_ref,event_id from audit_event where invoice_id=? and version=? order by event_id desc limit 1""",
+                (invoice, version),
+            ).fetchone()
+            if not event:
+                continue
+            result = project(db, actor, now, *event)
+            r = build(db, service, actor, result, Selection(kind="receipt", version=version))
+            row = dict(
+                r.overview,
+                receipt_id=r.receipt_id,
+                cutoff=r.cutoff,
+                payment=r.payment["state"],
+                allowed_actions=[],
+            )
+            row["supplier"] = result.snapshot.get("supplier")
+            row["priority"] = "held" if row["workflow"] == "PENDING_VERIFICATION" else "routine"
+            if q.kind == "detail":
+                return row
+            if any(
+                value and value.casefold() not in str(row.get(k) or "").casefold()
+                for k, value in (
+                    ("business_number", q.number),
+                    ("supplier", q.supplier),
+                    ("owner", q.owner),
+                )
+            ):
+                continue
+            if (
+                q.state
+                and row["workflow"] != q.state
+                or q.priority
+                and row["priority"] != q.priority
+            ):
+                continue
+            if q.cursor <= total < q.cursor + q.limit:
+                items.append(row)
+            total += 1
+            held += row["priority"] == "held"
+            waiting_vp += row["disposition"] == "WAIT_VP"
+            planned += row["payment"] == "PLANNED"
+        if q.kind == "detail":
+            return error("MISSING", cid)
+        return dict(
+            items=items,
+            total=total,
+            held=held,
+            waiting_vp=waiting_vp,
+            planned=planned,
+            cursor=q.cursor + q.limit if total > q.cursor + q.limit else None,
+        )

@@ -263,12 +263,15 @@ class Invocation:
         service = self.coord.service
         mocked = self.adapter.transport is not None
         while True:
+            from acme.application.work import active
+
             with service.stores.connect() as db:
                 previous = usage.attempts(db, p.turn_id)
             if previous:
                 if len(previous) >= 3 or previous[-1]["status"] not in ("Transient", "Timeout"):
                     raise RuntimeError
-                cfg.sleep((1, 4)[len(previous) - 1] + min(1, max(0, cfg.jitter())))
+                if not active.get():
+                    cfg.sleep((1, 4)[len(previous) - 1] + min(1, max(0, cfg.jitter())))
             model, key = cfg.resolve(p.context.digest)
             if cfg.rates and cfg.rates.effective > service.app.clock.today():
                 raise ConfigurationError
@@ -351,6 +354,8 @@ class Invocation:
                 )
             if status in ("Success", "Invalid"):
                 return result
+            if active.get() and status in ("Timeout", "Transient"):
+                raise TimeoutError
             if status == "Denied":
                 raise c.Denied
             if status == "Permanent":

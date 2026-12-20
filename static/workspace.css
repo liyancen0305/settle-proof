@@ -1,0 +1,40 @@
+* { box-sizing:border-box }
+body { margin:0; display:grid; grid-template-columns:16rem minmax(0,1fr); color:#172e45; background:#f3f6f9; font:1rem/1.5 system-ui,sans-serif }
+aside { background:#102740; color:white; min-height:100vh; padding:1.6rem }
+header,.search { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:1rem }
+aside header { font-size:1.3rem }
+aside span { color:#70dfce }
+nav { margin:3rem 0; display:grid; gap:.55rem }
+nav a { color:white; text-decoration:none; padding:.85rem }
+nav a:hover,[aria-current] { background:#264865; border-radius:.5rem }
+button,.action { background:#006c65; color:white; font:inherit; font-weight:600; text-decoration:none; border:none; padding:.7rem 1rem; border-radius:.45rem; cursor:pointer }
+button:hover,.action:hover { background:#005550 }
+select,input { display:block; max-width:100%; margin:.4rem 0 1rem; padding:.65rem; font:inherit; background:white; color:#102740; border:1px solid #8496a8; border-radius:.35rem }
+select,aside form button { width:100% }
+.search { justify-content:start }
+.bar { padding:1.4rem 4%; background:white; font-size:.9rem; border-bottom:1px solid #dae2eb }
+main { max-width:76rem; margin:auto; padding:3rem 5%; overflow-wrap:anywhere }
+h1 { letter-spacing:-.035em; line-height:1.15 }
+h2 { font-size:1.1rem; margin-top:2rem }
+article { background:white; border:1px solid #dbe3ec; border-radius:.65rem; margin:.8rem 0; padding:1.4rem; font-variant-numeric:tabular-nums }
+.row { display:grid; gap:1rem; grid-template-columns:1fr 1.6fr 1fr }
+small { display:block; color:#506477; margin-top:.35rem; font-weight:400; font-size:.9rem }
+.money { text-align:right; font-weight:650 }
+a,[role=status] { color:#00635d; font-weight:600 }
+:focus-visible { outline:3px solid #eb9819; outline-offset:3px }
+.skip { position:absolute; left:-100vw; background:white; padding:1rem }
+.skip:focus { left:0 }
+#menu { display:none }
+@media(max-width:850px) {
+ body { display:block }
+ aside { min-height:0; padding:1rem }
+ #menu { display:block }
+ #rail { display:none }
+ #rail.open { display:block }
+ nav { margin:1rem 0 }
+ .row { display:block }
+ .row div { margin:.8rem 0 }
+ .money { text-align:left }
+ .bar { gap:.5rem 1rem }
+ main { padding:1.5rem 5% }
+}

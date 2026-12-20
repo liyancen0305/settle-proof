@@ -17,6 +17,7 @@ from acme.adapters.schema import (
     PAYMENTS,
     USAGE,
     VALIDATION,
+    WORK,
     prohibit,
 )
 
@@ -37,7 +38,7 @@ create table workspace(workspace_id text primary key,store text not null,mode te
     + prohibit("workspace", "delete")
 )
 MIGRATIONS = {
-    "app": (BASE, APP, INTAKE, VALIDATION, AGENTS, USAGE, APPROVAL, PAYMENTS),
+    "app": (BASE, APP, INTAKE, VALIDATION, AGENTS, USAGE, APPROVAL, PAYMENTS, WORK),
     "bank": (BASE, BANK),
     "inventory": (BASE, INVENTORY),
 }
@@ -116,10 +117,11 @@ class Stores:
             yield db
 
     @contextmanager
-    def write(self):
+    def write(self, *, accounting=False):
         with self.lock(), self.connect() as db, db:
             db.execute("begin immediate")
-            yield db
+            with business_write(db, accounting):
+                yield db
 
     def location(self):
         from hashlib import sha256
@@ -188,6 +190,10 @@ class Stores:
                                 seed(db, settings.policy)
                             db.execute("insert into migration values(?)", (version,))
                             db.execute(f"pragma user_version={version}")
+                            if name == "app" and version == 9 and sql == WORK:
+                                from acme.application.work import flush
+
+                                flush(db)
             if len(MIGRATIONS["app"]) >= 8:
                 with self.connect("bank") as bank, self.connect() as db:
                     ledger = bank.execute("select ledger_id from ledger").fetchone()[0]
@@ -250,3 +256,17 @@ def append_record(db, record):
         f"insert into {table} ({','.join(values)}) values ({','.join('?' for _ in values)})",
         tuple(values.values()),
     )
+
+
+@contextmanager
+def business_write(db, accounting=False):
+    from acme.application.work import active, flush
+
+    lease = None if accounting else active.get()
+    if lease:
+        lease.check(db)
+    yield
+    if lease:
+        lease.check(db, committing=True)
+    if db.execute("pragma user_version").fetchone()[0] >= 9:
+        flush(db)

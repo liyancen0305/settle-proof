@@ -91,7 +91,10 @@ def supersede(db, cmd):
 def transaction(service):
     with service.stores.connect() as db, db:
         db.execute("begin immediate")
-        yield db
+        from acme.adapters.storage import business_write
+
+        with business_write(db):
+            yield db
 
 
 def install(service, wrapper, owner):
@@ -141,6 +144,10 @@ class Operation:
         )
 
     def own(self, db):
+        from acme.application.work import active
+
+        if lease := active.get():
+            lease.check(db)
         control = db.execute("select * from dispatch_control").fetchone()
         if (
             not control

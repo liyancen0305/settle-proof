@@ -478,6 +478,14 @@ class Service:
         cid = opaque()
         try:
             actor = self._sessions.get(principal)
+            if isinstance(filters, dict) and filters.get("kind") in (
+                "session",
+                "invoices",
+                "detail",
+            ):
+                from acme.projections.workspace import workspace
+
+                return workspace(self, actor, filters, cid)
             if isinstance(filters, dict) and filters.get("kind") in ("item", "source"):
                 from acme.application.intake import MissingSource, lookup
 

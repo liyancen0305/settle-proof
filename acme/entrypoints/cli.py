@@ -26,6 +26,8 @@ def parse_args(argv=None):
     selectors.add_argument("--invoice_path", type=Path)
     selectors.add_argument("--scenario", choices=SCENARIOS)
     selectors.add_argument("--resume", metavar="INVOICE_ID")
+    selectors.add_argument("--serve", action="store_true")
+    parser.add_argument("--port", type=int)
     parser.add_argument("--workspace", type=Path)
     parser.add_argument("--mode", choices=list(Mode), type=Mode, default=Mode.OFFLINE)
     parser.add_argument("--isolated-eval", action="store_true")
@@ -34,6 +36,13 @@ def parse_args(argv=None):
     if len(keys) != len(set(keys)) or any(a.endswith("=") or not a.strip() for a in args):
         parser.error("invalid option")
     parsed = parser.parse_args(args)
+    if (
+        parsed.port is not None
+        and (not parsed.serve or not 1 <= parsed.port <= 65535)
+        or parsed.serve
+        and parsed.mode != Mode.OFFLINE
+    ):
+        parser.error("invalid server configuration")
     if parsed.isolated_eval and not parsed.invoice_path:
         parser.error("evaluation requires intake")
     if parsed.scenario and parsed.mode != Mode.OFFLINE:
@@ -145,6 +154,19 @@ def main(argv=None, factory=compose):
         return status
 
     try:
+        if args.serve:
+            import uvicorn
+
+            from acme.entrypoints.web import create_app
+
+            uvicorn.run(
+                create_app(factory(settings)),
+                host="127.0.0.1",
+                port=args.port or 8000,
+                proxy_headers=False,
+                access_log=False,
+            )
+            return 0
         if settings.mode == Mode.REPLAY:
             return fail("INVALID_MODE", 2)
         if args.scenario:

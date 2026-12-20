@@ -87,10 +87,18 @@ def attempts(db, tid):
 
 
 def begin(db, coord, model, rates, mocked, reserve, size, limit):
+    from acme.application.work import active
+
     previous = attempts(db, coord.tid)
-    if len(previous) >= 3 or (
-        previous and previous[-1]["status"] not in ("Timeout", "Transient")
-    ):
+    number = previous[-1]["attempt"] + 1 if previous else 1
+    if lease := active.get():
+        reserved = db.execute(
+            "select attempts from work where event_id=?", (lease.job["event_id"],)
+        ).fetchone()[0]
+        if reserved < number:
+            raise ValueError
+        number = reserved
+    if number > 3 or (previous and previous[-1]["status"] not in ("Timeout", "Transient")):
         raise ValueError
     call = opaque()
     ctx = coord.ctx
@@ -118,7 +126,7 @@ def begin(db, coord, model, rates, mocked, reserve, size, limit):
         (
             call,
             coord.tid,
-            len(previous) + 1,
+            number,
             cause,
             model,
             rates.model_dump_json() if rates else None,
@@ -136,7 +144,7 @@ def origin(db, call):
 
 
 def finish(service, call, status, latency, ref, usage, http_status):
-    with service.stores.write() as db:
+    with service.stores.write(accounting=True) as db:
         event = audit(db, service._now(), call, "usage." + status, origin(db, call))
         db.execute(
             "insert into call_outcome values(?,?,?,?,?,?,?)",

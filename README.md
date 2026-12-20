@@ -25,10 +25,23 @@ The importer requires an empty or identical destination under `data/invoices/` a
 ```sh
 .venv/bin/python tools/import_samples.py --verify-only
 .venv/bin/python main.py --help
-.venv/bin/python tools/check.py --through 10
+.venv/bin/python tools/check.py --through 11
 ```
 
 The gate runs Ruff and pytest with socket denial and deadlines. The intentional blocked socket produces a warning. Add `--junit PATH` for a persistent XML report at a fresh path. Prefer an external directory or `.acme-local/` for local runs.
+
+## Loopback workspace
+
+Seed an AP exception, then open [Acme Payables](http://127.0.0.1:8311/) after starting the server.
+
+```sh
+.venv/bin/python main.py --invoice_path data/invoices/invoice_1002.txt --workspace .acme-local/demo
+.venv/bin/python main.py --serve --workspace .acme-local/demo --port 8311 --mode offline
+```
+
+This demo assumes a trusted local machine. Anyone with local browser access can switch synthetic users. Start as editor, open an invoice and compare its receipt ID and cutoff with the CLI. Use **Demo user** and **Switch user** to change perspectives. On a phone open **Menu** first. IT sees exhausted jobs. Only Home and authorized Invoices are active. Upload and approval screens are pending.
+
+The worker continues eligible work on startup, including due simulated payments under the same demo policy as the CLI. It never supplies AP or VP decisions. Stop with Ctrl+C. Browser sessions expire on restart. Browser tests require loopback and Playwright Chromium from a local installation. Set `ACME_CHROMIUM` to a trusted installed executable if needed.
 
 ## Quick start
 

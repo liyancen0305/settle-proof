@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Acme Payables · {{ user.role }}</title>
+<link rel="stylesheet" href="/static/workspace.css">
+<script defer src="/static/workspace.js"></script></head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<aside>
+<header><strong>Acme <span>Payables</span></strong>
+<button id="menu" aria-expanded="false" aria-controls="rail">Menu</button></header>
+<div id="rail">
+<nav aria-label="Workspace">
+{% for label,path in user.navigation.items() %}
+<a href="{{ path }}" {% if path==request.url.path %}aria-current="page"{% endif %}>{{ label }}</a>
+{% endfor %}
+</nav>
+{% if actors %}
+<form method="post" action="/api/v1/demo/session">
+<input type="hidden" name="csrf" value="{{ user.csrf }}">
+<input type="hidden" name="command_id" value="{{ command_id }}">
+<label for="actor">Demo user</label>
+<select name="actor" id="actor">
+{% for name,role in actors.items() %}<option value="{{ name }}" {% if user.actor==name %}selected{% endif %}>{{ name }} · {{ role[0] }}</option>{% endfor %}
+</select><button>Switch user</button>
+</form>
+{% endif %}
+</div>
+</aside>
+<div class="content">
+<header class="bar"><strong>{{ user.actor }} · {{ user.role }} (synthetic)</strong>
+<span>Pilot stage · {{ user.profile|title }}</span><span>Inference · {{ user.mode|title }}</span>
+<span>Simulated payments</span><span>Dispatch · {{ 'Paused' if user.paused else 'Enabled' }}</span></header>
+<main tabindex="-1" id="main" aria-labelledby="title">
+<div role="status">{% if request.query_params.get('switched')=='1' %}Signed in as {{ user.actor }}{% endif %}</div><div role="alert"></div>
+{% block content %}{% endblock %}
+</main></div></body></html>

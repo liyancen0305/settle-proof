@@ -62,10 +62,18 @@ def execute(service, actor, command, revision, key, cid):
     with service.stores.write() as db:
         if not permitted(db, service, actor, cmd):
             return service._deny(db, actor, cid)
+    from acme.application.work import active
+
+    # Epoch fencing permits a replacement while an expired model call is still in flight.
+    # Synchronous owners remain exclusive.
     with path.open("ab") as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(
+                lock, (fcntl.LOCK_SH if active.get() else fcntl.LOCK_EX) | fcntl.LOCK_NB
+            )
         except BlockingIOError:
+            if active.get():
+                return error("UNAVAILABLE", cid)
             raise Stale from None
         return Coordinator(service, actor, cmd, revision, key, cid, fingerprint).step()
 
@@ -94,6 +102,18 @@ class Coordinator:
             if prior["fingerprint"] != self.fingerprint:
                 return error("CONFLICT", self.cid)
             return project(db, self.actor, now, prior["result_ref"], prior["event_id"])
+        from acme.application.work import active
+
+        if (
+            not active.get()
+            and db.execute("pragma user_version").fetchone()[0] >= 9
+            and db.execute(
+                """select 1 from work where invoice_id=? and version=? and revision=?
+               and state in ('LEASED','RETRY_WAIT','DEAD_LETTER')""",
+                (*self.subject, self.revision),
+            ).fetchone()
+        ):
+            raise Stale
         row = current(db, self.service, self.cmd, self.revision, verify=False)
         existing = db.execute(
             "select run_id from agent_state where validation_ref=?", (row["ref"],)
@@ -228,6 +248,10 @@ class Coordinator:
                 model = model.bind(self)
             raw = model.turn(self.reg.packet(self.turn, self.policy))
         except Exception as exc:
+            from acme.application.work import active
+
+            if active.get() and isinstance(exc, OSError):
+                return error("UNAVAILABLE", self.cid)
             with self.service.stores.write() as db:
                 if self.stale(db):
                     return error("STALE", self.cid)

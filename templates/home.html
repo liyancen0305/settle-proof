@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block content %}
+{% set heading={'IT':'Worker operations','VP':'Approval overview','CFO':'Financial overview','Auditor':'Invoice register'} %}
+<header><h1 id="title">{{ (rows.business_number or 'Invoice') if detail else heading.get(user.role,'AP work queue') if home else 'Invoices' }}</h1>
+{% if home and rows %}<a class="action" href="/invoices">Search invoices</a>
+{% elif detail %}<a href="/invoices">All invoices</a>
+{% elif home %}<a href="/">Refresh</a>{% endif %}
+</header>
+{% if not rows %}
+{% if user.dead_letters is defined %}
+<h2>{{ user.dead_letters|length }} exhausted jobs</h2>
+{% for job in user.dead_letters %}<article>Event {{ job.event_id }} · {{ job.stage }} · {{ job.reason }} · {{ job.attempts }} attempts · Checkpoint {{ job.checkpoint }} · Worker {{ job.owner }}</article>
+{% else %}<p>No exhausted jobs require investigation.</p>{% endfor %}
+{% else %}<p>No active access. Ask the demo administrator to check your grants.</p>{% endif %}
+{% elif detail %}
+<article><h2>{{ rows.supplier or 'Supplier unverified' }}</h2>
+{% for label,key in [('Invoice ID','invoice_id'),('Version','version'),('Revision','row_version'),('Workflow','workflow'),('Payment','payment'),('Due','due_date'),('Owner','owner'),('Next action','next_action'),('Receipt','receipt_id'),('Event','cutoff')] %}
+<p><strong>{{ label }}</strong> {{ rows[key] if rows[key]!=none else 'Unknown' }}</p>{% endfor %}
+<p>{{ rows.reason_codes|join(' · ') }}</p>
+<strong>{{ money(rows.amount_minor) }}</strong></article>
+{% else %}
+{% if not home %}
+<form class="search" action="/invoices"><label>Invoice number<input name="number" required maxlength="96" value="{{ request.query_params.get('number','') }}"></label><button>Search</button><a href="/invoices">Clear</a></form>
+{% endif %}
+{% if home %}
+{% if user.role=='VP' %}<p>{{ rows.waiting_vp }} awaiting VP review</p>
+{% elif user.role=='CFO' %}<p>{{ rows.planned }} scheduled payments · {{ rows.held }} invoices held for verification</p>
+{% elif user.role=='Auditor' %}<p>Open an invoice to check the current receipt ID and event cutoff.</p>
+{% else %}<p>{{ rows.held }} need verification · {{ rows.planned }} scheduled for payment</p>{% endif %}
+{% endif %}
+<h2>{{ rows.total }} visible invoices</h2>
+{% for row in rows['items'] %}
+<article class="row">
+<div><a href="/invoices/{{ row.invoice_id }}">{{ row.business_number or 'Review invoice' }}</a><small>{{ row.supplier or 'Supplier unverified' }}</small></div>
+<div><b>{{ row.disposition|replace('_',' ')|title }}</b><small>{{ row.owner or 'Unassigned' }} · {{ row.next_action }}</small></div>
+<div class="money">{{ money(row.amount_minor) }}<small>Due {{ row.due_date or 'unknown' }}</small></div>
+</article>
+{% else %}<article>No invoices in this view. {% if home %}Open Invoices to search your records.{% else %}Check the number or clear your search.{% endif %}</article>{% endfor %}
+{% if next_url %}<a href="{{ '/invoices?cursor=10' if home else next_url }}">Next invoices</a>{% endif %}
+{% endif %}
+{% endblock %}
