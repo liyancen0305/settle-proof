@@ -2,6 +2,14 @@
 
 Use a trusted local host, synthetic roles and simulated payments only. Complete [Offline setup](../README.md#offline-setup) and activate the environment from the repository root. Keep each drill private. Never share workspace files or raw logs.
 
+## Reviewer profiles
+
+Run `./start.sh`, `./start.sh --profile payments` or `./start.sh --profile history` from the repository root. Check the printed loopback port, especially if 8330, 8331 or 8332 is busy. The first launch installs the locked packages. The history profile creates 108 synthetic invoices and may take several minutes. Do not share directories across profiles. Stop with Ctrl+C and wait for shutdown before restarting the same command. Startup may reconcile an uncertain outcome by the original payment ID. Never resubmit it. Do not remove markers or reinitialize storage to fix an error.
+
+Use **it → Home** for worker health, **Claim**, **Technical feedback**, controlled repair and emergency dispatch controls. Claim records the incident owner only. A missing or stale expected heartbeat needs investigation even with an empty queue. The idle page refreshes once a minute unless you are interacting with it. Verify the original incident before proposing recovery. Pausing blocks new dispatch. It cannot recall a transfer already submitted. An independent **it_peer** can review a resume request with supporting evidence. Approval does not remove holds.
+
+Fresh profiles use a 24-hour service target, 8,000-token warning and 10,000-token hard limit per invoice. Existing workspaces retain their policy. Worker retries are fixed at three attempts with one- and four-second intervals and up to one second jitter. The remote adapter has a fixed 20-second timeout. An offline installation cannot test a remote connection. The mock diagnostic in the test suite uses no secrets or invoice data.
+
 ## Startup and health
 
 ```sh
@@ -20,7 +28,7 @@ Open [loopback](http://127.0.0.1:8311/), choose **Demo user** → **it** → **S
 1. Under **Model usage**, check the displayed monthly window and zone, settled USD and sources, unresolved fees, reserved amounts and remaining balance. For the invoice compare settled and pending tokens with soft and hard limits. Soft is a warning. A hard stop leaves review incomplete. A timeout can still be billable. Reconcile usage before allowing more work.
 2. The demo starts at Monitor, USD 100 monthly. Monitor does not enforce that ceiling. In **Settings → Technical configuration**, as it select **Monthly maximum · USD**, enter an approved decimal value and reason, then **Propose change**. In another browser context it_peer checks the revision and before/after, enters a reason and selects **Approve change**. Repeat for **Monthly mode** with `Enforce`. Check effective values. Unknown bounds must block enforced spending. Never relax a limit to clear a job.
 3. For the dead-letter queue (DLQ), expand **IT Home → Needs intervention**. Check cause, owner, attempts, last successful stage, checkpoint, restricted trace and allowance. For a repairable transient failure first verify restoration. Choose DEPENDENCY_RESTORED or TRANSPORT_RESTORED as applicable, supply a local evidence reference and reason and select **Repair job** once. Refresh and follow the linked repair. Leave blocked or unexplained failures open.
-4. AP takeover uses **editor → Tasks**. Claim the task, read the missing checks and record evidence with a reason. Use **Manual recommendation** or enter an external case reference and **Record handoff**. A reported payment requires **Investigate external payment**. No handoff supplies missing review or authorization. Keep BUDGET_HOLD with AP and involve IT for unresolved usage.
+4. AP takeover uses **editor → Home → Open tasks by priority**. Claim the task, read the missing checks and record evidence with a reason. Use **Manual recommendation** or enter an external case reference and **Record handoff**. A reported payment requires **Investigate external payment**. No handoff supplies missing review or authorization. Keep BUDGET_HOLD with AP and involve IT for unresolved usage.
 
 ## Restart after lost acknowledgement
 
@@ -36,7 +44,7 @@ The scenario restarts automatically. At bank_committed the simulated ledger alre
 For an incident in the demo, preserve the original invoice ID, payment ID, amount, beneficiary and version privately. Do not upload again, replace the key or submit another payment.
 
 1. IT pauses automation and restarts against the same stores if needed. Check **IT Home** for the original ID. If already settled by startup lookup, verify the transaction in **Payments → Settled**.
-2. For **Payment unconfirmed · Do not retry**, IT records technical evidence under **Payments → Unconfirmed**. AP editor independently checks the obligation and records the business disposition. IT selects **Look up original payment** in IT Home. Lookup can run during pause.
+2. For **Payment unconfirmed · Do not retry**, IT records technical evidence from **IT Home → Payment unconfirmed**. AP editor independently checks the obligation and records the business disposition. IT selects **Look up original payment** in IT Home. Lookup can run during pause.
 3. On unavailable or inconclusive lookup, leave UNKNOWN with IT and AP (CLI investigation exit 4). Preserve evidence and repeat lookup only after service recovery. No second send. Escalate any mismatch. A human comment cannot establish settlement.
 4. On a confirmed match compare the timeline, payment reference and independent ledger. Require one debit for the obligation. Check all other outstanding IDs before seeking resume. General invoice resume can dispatch eligible work and is unsuitable as a lookup-only command.
 

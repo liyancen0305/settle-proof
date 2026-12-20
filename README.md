@@ -14,6 +14,13 @@ On Linux or macOS with Python 3.11+, venv, pip and internet for first installati
 
 The three workspaces are separate under `.acme-local/review-<profile>`. Their demo clock starts on December 21, 2026 in Chicago. Stop with Ctrl+C, reuse the same profile to retain decisions, or add `--directory .acme-local/another-review` for a fresh exercise. A busy port selects another loopback port. Full verification below uses separate offline inputs and browser tools.
 
+### Reviewer paths
+
+- **editor** opens Home to upload, claim and follow up on work. **approver** and **vp** open Completed Tasks for the individual decisions. **manager** proposes business settings. A different authorized reviewer must accept a threshold change. A reviewed buffer also needs activation. Existing schedules stay pinned.
+- **manager → Payments** opens the payment list. Use Calendar View for daily totals and open a scheduled item to reschedule with a reason. **it → Home → Needs intervention** shows job claims and permitted recovery. IT has no dispatch authority. See the [IT runbook](docs/it-runbook.md) before investigating uncertainty.
+- **cfo → Home** selects a Monday week for the executive CSV or PDF. **Business Simulator** is a private hypothetical calculation. **auditor → Audit Trail** filters the audit CSV and PDF. **Invoices** exports current filtered matches. Permissions are rechecked for each request.
+- Select **Metrics → Last 90 Days** in history. This demo uses 108 synthetic invoices with an assumed eight cents of incremental infrastructure per invoice and explicit synthetic AP logs at USD 30 per hour. Logged minutes depend on the exercise, never elapsed waiting time. No live calls, bank fees or verified savings are implied. See the [metric dictionary](docs/metrics.md) for scopes, rates and exclusions.
+
 ## What Makes This Solution Different
 
 [Open the $1,500 → $15,000 Decision Receipt][missing-zero] · [Browse the gallery](docs/gallery/index.md)
@@ -110,7 +117,7 @@ Stop the foreground server with Ctrl+C. Rerun the same command to retain decisio
 
 ## Loopback workspace
 
-Use separate private paths for each demo, Shadow, scenario parent and evaluation. The quick start above shares the default demo with this UI. Use a fresh path on both intake and serve commands for an independent rehearsal.
+Use separate private paths for each demo, Shadow, scenario parent and evaluation. The reviewer profiles above are isolated from this ordinary CLI workspace. Use a fresh path on both intake and serve commands for an independent rehearsal.
 
 Seed an AP exception, then open [Acme Payables](http://127.0.0.1:8311/) after starting the server.
 

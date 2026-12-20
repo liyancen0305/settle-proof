@@ -23,7 +23,7 @@
 <article class="record"><details><summary>Invoice information · {{ human(rows.workflow) if human is defined else rows.workflow }} · {{ money(rows.amount_minor) }}</summary><h2>{{ rows.supplier or 'Supplier unverified' }}</h2>
 {% for label,key in [('Invoice ID','invoice_id'),('Version','version'),('Revision','row_version'),('Workflow','workflow'),('Payment','payment'),('Due','due_date'),('Owner','owner'),('Next action','next_action'),('Receipt','receipt_id'),('Event','cutoff')] %}
 <p><strong>{{ label }}</strong> {{ rows[key] if rows[key]!=none else 'Unknown' }}</p>{% endfor %}
-<p>{{ rows.reason_codes|join(' · ') }}</p>
+{% if rows.reason_codes %}<details><summary>Technical findings</summary>{{ rows.reason_codes|join(' · ') }}</details>{% endif %}
 <strong>{{ money(rows.amount_minor) }}</strong></details></article>
 {% if view %}{% include "review.html" %}{% endif %}
 {% elif rows.counts is defined and user.role in ('AP','AP Manager','VP') and 'evidence' in user.capabilities %}

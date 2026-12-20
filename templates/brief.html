@@ -3,7 +3,9 @@
 {% if brief.export_params %}<a href="/exports/executive.csv?{{ brief.export_params|urlencode }}">Download executive CSV</a> · <a href="/exports/executive.pdf?{{ brief.export_params|urlencode }}">Executive Report PDF</a>{% endif %}
 <form method="get" action="/"><label>Week containing<input name="week" type="date" required value="{{ brief.local_start }}"></label><button>Show week</button></form>
 {% endif %}
+{% if brief.kind=='brief' and local_time is defined %}<p>{{ brief.period }} · Week of {{ brief.local_start }} · {{ brief.zone }} · As of {{ local_time(brief.as_of,brief.zone) }} · Event {{ brief.cutoff }} · {{ brief.provenance }}</p>{% else %}
 <p>{{ brief.period }} · {% if brief.kind=='brief' %}{{ brief.local_start }} to {{ brief.local_end }}{% else %}{{ brief.start }} to {{ brief.end_exclusive }}{% endif %} (end exclusive) · {{ brief.zone }}<br>As of {{ brief.as_of }} · Event {{ brief.cutoff }} · {{ brief.provenance }} · {{ brief.policies|join(", ") }}</p>
+{% endif %}
 {% if brief.totals_minor is defined %}
 {% set t=brief.totals_minor %}
 <div class="figures">

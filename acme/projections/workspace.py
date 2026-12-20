@@ -9,20 +9,6 @@ from acme.application.service import allowed, error, project
 from acme.domain.records import Key, Workflow
 from acme.projections.receipt import Selection, build
 
-DESTINATIONS = {
-    "Home": (None, "/"),
-    "Invoices": ("read", "/invoices"),
-    "Tasks": ("verify", "/tasks"),
-    "Notifications": ("verify", "/notifications"),
-    "Approvals": ("approve_ap", "/approvals"),
-    "Payments": ("schedule", None),
-    "Metrics": ("read", "/metrics"),
-    "Business Simulator": ("read", "/simulator"),
-    "Audit Trail": ("audit", "/audit"),
-    "IT Home": ("inspect_jobs", "/ops"),
-    "Settings": ("configure", None),
-}
-
 
 class Browse(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
@@ -66,12 +52,6 @@ def workspace(service, actor, filters, cid):
                 mode=service.app.settings.mode,
                 profile=service.app.settings.profile,
                 paused=bool(db.execute("select paused from dispatch_control").fetchone()[0]),
-                navigation={
-                    name: url
-                    for name, (cap, url) in DESTINATIONS.items()
-                    if url
-                    and (not cap or cap in caps or name == "Approvals" and "approve_vp" in caps)
-                },
                 allowed_actions=["switch"] if service.app.settings.profile == "demo" else [],
             )
             from acme.application.controls import effective, history

@@ -3,7 +3,7 @@
 {% set q=request.query_params %}
 <header><h1 id="title">Invoices</h1>{% if rows.export %}<a href="/exports/invoices.csv?{{ q }}">Export Filtered CSV</a>{% endif %}</header>
 <nav class="shortcuts">{% for item in rows.shortcuts %}<a href="/invoices?shortcut={{ item|urlencode }}" {% if item==q.shortcut %}aria-current="page"{% endif %}>{{ item }}</a>{% endfor %}</nav>
-<form class="search">
+<form class="search"><input type="hidden" name="sort" value="{{ q.get('sort','due_date') }}"><input type="hidden" name="direction" value="{{ q.get('direction','asc') }}">
 {% if q.shortcut %}<input type="hidden" name="shortcut" value="{{ q.shortcut }}">{% endif %}
 {% for k,label in [('number','Invoice number'),('supplier','Supplier'),('minimum','Minimum USD'),('maximum','Maximum USD'),('start','Due from'),('end','Due through'),('assigned','Assigned To')] %}
 <label>{{ label }}<input name="{{ k }}" type="{{ 'date' if k in ('start','end') else 'text' }}" value="{{ q.get(k,'') }}"></label>

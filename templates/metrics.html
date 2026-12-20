@@ -18,7 +18,7 @@
 </select></label><button>Apply</button></form>
 <p>{{ brief.local_start }} to {{ brief.local_end }} (exclusive) · {{ brief.zone }} · {{ brief.mode }} · Cutoff {{ brief.cutoff }} · {{ user.synthetic or 'Scoped' }}
 {% if brief.mode=='offline' %} · No live model usage{% endif %}</p>
-{% if brief.cards %}<div class="tiles">{% for key,value in brief.cards.items() %}<a href="#advanced">{{ key }}<strong>{{ value if value!=none else 'Unavailable' }}</strong></a>{% endfor %}</div>{% endif %}
+{% if brief.cards %}<div class="tiles">{% for key,value in brief.cards.items() %}<a href="#advanced" data-expand="advanced">{{ key }}<strong>{{ value if value!=none else 'Unavailable' }}</strong></a>{% endfor %}</div>{% endif %}
 <h2>{{ brief.accepted }} unique accepted invoices</h2>
 <p>Measured · N/A indicates missing coverage. Open work contributes age. Labor requires approved minutes.</p>
 {% if user.role=='IT' %}<p>Period fees include failed calls and unallocated charges. Monthly spend starts at local midnight on the first. P95 uses observed latencies only.</p>

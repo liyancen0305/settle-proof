@@ -227,3 +227,6 @@ main .shortcuts a[aria-current] {background:#005950;color:white}
  main .tiles:has(a:nth-child(5)){grid-template-columns:repeat(5,minmax(0,1fr))}
  main .tiles strong {font-size:1.25rem}
 }
+.intake:not([open]) {float:right;margin:.2rem 0 .6rem 1rem}
+.intake:not([open]) summary {color:white;background:#006c65}
+.counts {clear:both}

@@ -1,4 +1,7 @@
 {% set filters=request.query_params %}
+{% if 'edit' in user.capabilities %}
+<details class="intake" {% if not rows.total and home %}open{% endif %}><summary>Upload invoices</summary>{% include "upload.html" %}</details>
+{% endif %}
 <div class="counts">
 {% for key,label in [('ready','Ready for my approval'),('verify','Needs verification'),('high','High priority')] %}
 <a href="/invoices?focus={{ key }}" {% if filters.get('focus')==key %}aria-current="true"{% endif %}><strong>{{ rows.counts[key] }}</strong>{{ label }}</a>
@@ -21,9 +24,6 @@
 <label>Warning<select name="warning"><option value="">All</option>{% for opt in ['Approaching','Breached','Overdue invoice'] %}<option {% if filters.get('warning')==opt %}selected{% endif %}>{{ opt }}</option>{% endfor %}</select></label>
 <label>Sort<select name="order">{% for code,opt in [('priority_due','Priority + Due Date'),('due','Due Date'),('priority','Priority')] %}<option value="{{ code }}" {% if filters.get('order')==code %}selected{% endif %}>{{ opt }}</option>{% endfor %}</select></label>
 </details><button>Search</button><a href="/invoices">Clear</a></form>
-{% if 'edit' in user.capabilities %}
-<details class="intake" {% if not rows.total and home %}open{% endif %}><summary>Upload invoices</summary>{% include "upload.html" %}</details>
-{% endif %}
 <header class="list-title"><h2>{{ rows.total }} open invoices</h2><a href="/invoices">All open</a></header>
 {% for r in rows['items'] %}
 <article class="work" data-number="{{ r.business_number }}">

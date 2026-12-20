@@ -4,11 +4,11 @@ version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
   "pydantic>=2,<3", "pdfplumber", "pypdfium2", "fastapi", "jinja2",
-  "uvicorn", "python-multipart", "itsdangerous", "httpx",
+  "uvicorn", "python-multipart", "itsdangerous", "httpx", "reportlab",
 ]
 
 [project.optional-dependencies]
-test = ["pytest", "pytest-timeout", "pytest-socket", "playwright", "reportlab", "ruff"]
+test = ["pytest", "pytest-timeout", "pytest-socket", "playwright", "ruff"]
 
 [tool.setuptools.packages.find]
 include = ["acme*"]

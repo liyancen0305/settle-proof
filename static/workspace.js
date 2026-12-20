@@ -99,3 +99,16 @@ if(document.querySelector("#heartbeat")){
       !window.scrollY && !document.querySelector("main details[open]"))location.reload();
   },60000);
 }
+for(const link of document.querySelectorAll("[data-expand]")){
+  link.addEventListener("click",()=>{document.getElementById(link.dataset.expand).open=true});
+}
+if(!returnLink && ["/","/invoices","/completed"].includes(location.pathname)){
+  const position="return:"+location.pathname+location.search;
+  if(sessionStorage.getItem(position)){
+    window.scrollTo(0,Number(sessionStorage.getItem(position)));
+    sessionStorage.removeItem(position);
+  }
+  document.addEventListener("click",event=>{
+    if(event.target.closest('a[href^="/invoices/"]:not([target])'))sessionStorage.setItem(position,String(window.scrollY));
+  });
+}
