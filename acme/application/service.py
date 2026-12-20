@@ -52,6 +52,11 @@ class Error:
 
 
 ERRORS = {
+    "STORAGE_FAILURE": (
+        "never",
+        "Durable write unavailable",
+        "Verify storage and audit history",
+    ),
     "SOURCE_MISSING": ("never", "Original missing or changed", "Investigate source integrity"),
     "DENIED": ("never", "Access denied", "Check current permissions"),
     "INVALID": ("never", "Invalid request", "Check the request fields"),
@@ -272,6 +277,10 @@ def _compose(
 
 class Service:
     def __init__(self, app, stores, workspace_id, handlers):
+        from acme.application.budget import DEFAULT
+
+        self.limits = DEFAULT
+        self.worker_expected = False
         self.app = app
         self.stores = stores
         self.workspace_id = workspace_id
@@ -301,7 +310,38 @@ class Service:
         cid = opaque()
         try:
             actor = self._sessions.get(principal)
-            from acme.application import batches, coordinator, intake, matches, operations
+            from acme.application import (
+                batches,
+                coordinator,
+                intake,
+                matches,
+                operations,
+                support,
+            )
+
+            if (
+                isinstance(command, support.Lookup)
+                and self.app.settings.profile == "demo"
+                and hasattr(self, "bank")
+            ):
+                from acme.application.payment import investigate
+
+                return investigate(
+                    self,
+                    actor,
+                    support.Lookup.model_validate(command),
+                    Request(command_id=command_id, expected_revision=expected_revision),
+                    cid,
+                )
+            if isinstance(command, support.COMMANDS):
+                return support.execute(
+                    self,
+                    actor,
+                    type(command).model_validate(command),
+                    expected_revision,
+                    command_id,
+                    cid,
+                )
 
             if self.app.settings.mode == Mode.OFFLINE:
                 if isinstance(command, batches.Batch):
@@ -522,10 +562,14 @@ class Service:
             return error("STALE", cid)
         except (ValidationError, TypeError, ValueError, OverflowError):
             return error("INVALID", cid)
-        except sqlite3.IntegrityError:
-            return error("REJECTED", cid)
-        except (sqlite3.Error, OSError):
-            return error("UNAVAILABLE", cid)
+        except (sqlite3.Error, OSError) as exc:
+            from acme.application.work import active
+
+            if active.get():
+                return error("STORAGE_FAILURE", cid)
+            return error(
+                "REJECTED" if isinstance(exc, sqlite3.IntegrityError) else "UNAVAILABLE", cid
+            )
 
     def query(self, principal, scope, filters):
         cid = opaque()
@@ -534,6 +578,16 @@ class Service:
             # Independent review has no paired, locked disclosure flow yet.
             if self.app.settings.profile == "pilot":
                 return error("DENIED", cid)
+            if isinstance(filters, dict) and filters.get("kind") in (
+                "health",
+                "audit",
+                "run_trace",
+                "replay",
+                "feedback",
+            ):
+                from acme.projections.support import browse as support_read
+
+                return support_read(self, actor, scope, filters, cid)
             if isinstance(filters, dict) and filters.get("kind") in (
                 "verification",
                 "evidence",

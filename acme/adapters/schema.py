@@ -360,3 +360,40 @@ create table scrutiny({SUBJECT},rate integer not null check(rate between 0 and 1
 """
 for table in ("case_entry", "sample", "scrutiny"):
     VERIFICATION += prohibit(table, "update") + prohibit(table, "delete")
+
+# Retain every exhausted operation while allowing a new lease at the same revision.
+SUPPORT = (
+    """
+alter table work rename to prior_work;
+drop index work_ready;
+"""
+    + WORK[WORK.index("create table work(") : WORK.index("create table pending_work")].replace(
+        "unique(invoice_id,version,revision)",
+        "operation integer not null default 0, unique(invoice_id,version,revision,operation)",
+    )
+    + """
+insert into work select *,0 from prior_work;
+drop table prior_work;
+create table allowance(call_id text primary key,invoice_id text not null references invoice,
+ ceiling integer not null check(ceiling>0),policy text not null) strict;
+create table consumed(call_id text primary key references allowance, tokens integer not null check(tokens>=0), proof text not null) strict;
+insert into allowance select call_id,invoice_id,1000000,'legacy' from call_usage join audit_event using(event_id);
+insert into consumed select call_id, i+o,'legacy' from (
+ select a.call_id,json_extract(json_patch(coalesce(b.usage,'{}'),coalesce(c.usage,'{}')),'$.input_tokens') i,
+ json_extract(json_patch(coalesce(b.usage,'{}'),coalesce(c.usage,'{}')),'$.output_tokens') o
+ from call_usage a left join call_outcome b using(call_id) left join call_settlement c using(call_id))
+ where i is not null and o is not null;
+create table support(id text primary key,event integer unique references audit_event,kind text,actor text,
+ invoice_id text references invoice,version integer,run_id text references run,recorded text,
+ before_ref text,after_ref text,data text, parent text,unique(kind,parent)) strict;
+create table recording(run_id text primary key references run,author text,manifest text) strict;
+create table vetted(run_id text primary key references recording,reviewer text,reviewed text) strict;
+"""
+)
+for table in ("allowance", "consumed", "support", "recording", "vetted"):
+    SUPPORT += prohibit(table, "update") + prohibit(table, "delete")
+SUPPORT += """
+insert or ignore into actor values('it_peer','IT','Synthetic');
+insert into grant_record select lower(hex(randomblob(16))),1,'it_peer',cap,'*','0001-01-01T00:00:00+00:00',null
+from (select 'inspect_jobs' as cap union select 'recover') where not exists(select 1 from grant_record where actor_id='it_peer' and capability=cap);
+"""

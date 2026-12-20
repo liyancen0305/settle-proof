@@ -9,6 +9,7 @@ from typing import Annotated
 from pydantic import Field, model_validator
 
 from acme.adapters.storage import opaque
+from acme.application import budget
 from acme.domain.records import Record
 
 Count = Annotated[int, Field(ge=0, le=10**10)]
@@ -102,6 +103,9 @@ def begin(db, coord, model, rates, mocked, reserve, size, limit):
         raise ValueError
     call = opaque()
     ctx = coord.ctx
+    budget.reserve(
+        db, ctx.invoice_id, call, size + limit + 1024 if mocked else None, coord.service.limits
+    )
     if reserve:
         reserve(db, ctx, call, size, limit)
     event = audit(
@@ -120,7 +124,13 @@ def begin(db, coord, model, rates, mocked, reserve, size, limit):
             provenance="Synthetic" if mocked else "Measured",
         ),
     )
-    cause = "retry" if previous else "repair" if coord.turn["repair"] else "initial"
+    cause = (
+        "retry"
+        if previous
+        else "repair"
+        if coord.turn["repair"] or (lease and lease.job.get("operation"))
+        else "initial"
+    )
     db.execute(
         "insert into call_usage values(?,?,?,?,?,?,?)",
         (
@@ -146,6 +156,7 @@ def origin(db, call):
 def finish(service, call, status, latency, ref, usage, http_status):
     with service.stores.write(accounting=True) as db:
         event = audit(db, service._now(), call, "usage." + status, origin(db, call))
+        budget.reconcile(db, call, usage, str(event))
         db.execute(
             "insert into call_outcome values(?,?,?,?,?,?,?)",
             (call, status, http_status, latency, ref, usage.model_dump_json(), event),
@@ -177,14 +188,25 @@ def settle(service, call, delivery, usage: Usage):
         if prior == usage and prior.fee_usd is not None:
             return False
         merged = Usage.model_validate(prior.model_dump() | usage.model_dump(exclude_none=True))
-        if prior.fee_usd is not None or charge(merged, rates)[1] is None:
+        if any(
+            v is not None and getattr(merged, k) != v for k, v in prior.model_dump().items()
+        ) or (
+            charge(merged, rates)[1] is None
+            and (merged.input_tokens is None or merged.output_tokens is None)
+        ):
             raise ValueError
         event = audit(db, service._now(), call, "usage.settled", base)
+        budget.reconcile(db, call, merged, delivery)
         db.execute(
             "insert into call_settlement values(?,?,?,?)",
             (call, delivery, usage.model_dump_json(), event),
         )
         return True
+
+
+def confirm_no_charge(service, call, proof):
+    """Trusted provider confirmation of zero chargeable usage, never inferred from HTTP."""
+    return settle(service, call, proof, Usage(input_tokens=0, output_tokens=0, fee_usd="0"))
 
 
 def summary(db, invoice, version, cutoff):

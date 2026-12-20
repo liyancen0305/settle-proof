@@ -42,6 +42,7 @@ STATUS = {
     "REJECTED": 409,
     "INVALID": 422,
     "UNAVAILABLE": 503,
+    "STORAGE_FAILURE": 503,
     "SOURCE_MISSING": 409,
 }
 
@@ -165,6 +166,7 @@ def create_app(service, *, worker=True):
     @asynccontextmanager
     async def lifespan(app):
         if worker and demo:
+            service.worker_expected = True
             runner = Worker(service)
             thread = Thread(target=runner.run, name="acme-worker")
             thread.start()
@@ -174,6 +176,7 @@ def create_app(service, *, worker=True):
             if worker and demo:
                 runner.stop.set()
                 thread.join()
+            service.worker_expected = False
             sessions.clear()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -374,6 +377,9 @@ def create_app(service, *, worker=True):
     from acme.entrypoints.operations import install
 
     install(app, service, describe, FIXTURES if demo else {})
+    from acme.entrypoints.support import install as support_routes
+
+    support_routes(app, service, describe, FIXTURES if demo else {})
     from acme.entrypoints.receipts import install as receipts
     from acme.entrypoints.verification import install as reviewers
 

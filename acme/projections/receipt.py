@@ -63,6 +63,12 @@ def next_step(payment, approval, holds, agent):
         return payment, "IT and AP", "Investigate settlement by lookup"
     if approval == "REJECTED":
         return approval, None, "Retain rejection"
+    if "BUDGET_HOLD" in holds:
+        return (
+            "PENDING_VERIFICATION",
+            "AP",
+            "Review incomplete · " + agent["missing_action"] + " requires IT budget review",
+        )
     if holds:
         return (
             "PENDING_VERIFICATION",
@@ -187,7 +193,7 @@ def build(db, service, actor, result, selection):
             source["anchors"].append(anchor)
     review = pick(
         agent,
-        "review_complete review_status reason corrections schema_repairs discrepancy not_reached transport_test payment_allowed",
+        "last_successful_stage missing_action it_link review_complete review_status reason corrections schema_repairs discrepancy not_reached transport_test payment_allowed",
     )
     review["steps"] = steps(db, agent)
     if approval.get("round_id"):

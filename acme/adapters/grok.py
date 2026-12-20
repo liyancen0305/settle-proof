@@ -90,7 +90,7 @@ def continuation(db, p):
     from agent_turn t join tool_reservation r using(turn_id)
     left join provider_tool b using(turn_id) left join tool_call x using(turn_id)
     where run_id=? and role=? and pass_number=? and checkpoint<?
-    order by checkpoint""",
+    order by t.rowid""",
         (p.context.run_id, p.role, p.pass_number, p.expected_revision - p.context.row_version),
     )
     for row in rows:

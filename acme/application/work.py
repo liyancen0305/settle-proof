@@ -69,7 +69,7 @@ def flush(db):
         retry = (f.get("last_observation") or {}).get("retry_at")
         db.execute(
             """insert into work(event_id,invoice_id,version,revision,stage,checkpoint,run_id,state,due,available,reason)
-        values(?,?,?,?,?,?,?,?,?,?,?) on conflict(invoice_id,version,revision) do nothing""",
+        values(?,?,?,?,?,?,?,?,?,?,?) on conflict do nothing""",
             (
                 event,
                 invoice,

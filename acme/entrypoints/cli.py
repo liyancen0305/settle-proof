@@ -95,7 +95,7 @@ def output(app, r, **extra):
         **{key: value for key, value in r.overview.items() if key != "supplier"},
         **pick(
             r.review,
-            "critique review_complete initial final discrepancy payment_allowed transport_test",
+            "last_successful_stage missing_action it_link critique review_complete initial final discrepancy payment_allowed transport_test",
         ),
         **pick(r.payment, "payment_id bank_reference attempts target_date"),
         revision=r.overview["row_version"],

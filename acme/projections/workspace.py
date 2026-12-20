@@ -18,7 +18,8 @@ DESTINATIONS = {
     "Payments": ("schedule", None),
     "Metrics": ("finance", None),
     "Business Simulator": ("finance", None),
-    "Audit Trail": ("audit", None),
+    "Audit Trail": ("audit", "/audit"),
+    "IT Home": ("inspect_jobs", "/ops"),
     "Settings": ("configure", None),
 }
 

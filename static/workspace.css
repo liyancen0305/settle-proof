@@ -85,3 +85,7 @@ button:disabled { opacity:.65; cursor:default }
  .receipt article {box-shadow:none;padding:.5rem}
  .receipt .issue,.finding {break-inside:avoid}
 }
+main table {width:100%;text-align:left;border-collapse:collapse;background:white;table-layout:fixed;overflow-wrap:anywhere}
+main th,main td {padding:.65rem;border-bottom:1px solid #dae2eb}
+main summary {cursor:pointer;color:#005550;font-weight:600}
+main article details[open] form {margin-top:1rem}

@@ -2,6 +2,7 @@
 
 import fcntl
 import json
+import sqlite3
 from hashlib import sha256
 from typing import Literal
 
@@ -118,7 +119,7 @@ class Coordinator:
             and db.execute("pragma user_version").fetchone()[0] >= 9
             and db.execute(
                 """select 1 from work where invoice_id=? and version=? and revision=?
-               and state in ('LEASED','RETRY_WAIT','DEAD_LETTER')""",
+               and (state in ('LEASED','RETRY_WAIT','DEAD_LETTER') or reason='STORAGE_FAILURE')""",
                 (*self.subject, self.revision),
             ).fetchone()
         ):
@@ -175,22 +176,22 @@ class Coordinator:
             or reg.report.inventory.ref != self.ctx.inventory
         ):
             raise Stale
+        # A linked operation needs its own immutable turn and attempt sequence.
+        # Negative slots are reserved for repair event IDs. Only the committed
+        # run checkpoint is exposed to the model and stage writer.
+        operation = active.get().job.get("operation") if active.get() else None
+        slot = -operation if operation else state["checkpoint"]
         db.execute(
             "insert into agent_turn values(?,?,?,?,?,?,?) on conflict(run_id,checkpoint) do nothing",
-            (
-                opaque(),
-                run,
-                state["checkpoint"],
-                state["role"],
-                state["pass_number"],
-                state["repair"],
-                now,
-            ),
+            (opaque(), run, slot, state["role"], state["pass_number"], state["repair"], now),
         )
-        self.turn = db.execute(
-            "select * from agent_turn where run_id=? and checkpoint=?",
-            (run, state["checkpoint"]),
-        ).fetchone()
+        self.turn = dict(
+            db.execute(
+                "select * from agent_turn where run_id=? and checkpoint=?",
+                (run, slot),
+            ).fetchone()
+        )
+        self.turn["checkpoint"] = state["checkpoint"]
         self.tid = self.turn["turn_id"]
         rebinding = reg.events and "correction" in reg.events[-1]
         try:
@@ -257,6 +258,8 @@ class Coordinator:
 
                 model = model.bind(self)
             raw = model.turn(self.reg.packet(self.turn, self.policy))
+        except sqlite3.Error:
+            raise
         except Exception as exc:
             from acme.application.work import active
 
@@ -265,6 +268,19 @@ class Coordinator:
             with self.service.stores.write() as db:
                 if self.stale(db):
                     return error("STALE", self.cid)
+                from acme.application.budget import Exhausted
+
+                if isinstance(exc, Exhausted):
+                    return self.finish(
+                        db,
+                        "Budget",
+                        "BUDGET_HOLD",
+                        last_successful_stage=self.reg.events[-1]["stage"]
+                        if self.reg.events
+                        else None,
+                        missing_action=role,
+                        it_link="/runs/" + self.ctx.run_id + "/trace",
+                    )
                 if isinstance(exc, c.Denied):
                     return self.finish(db, "Denied", "TOOL_DENIED", count=True)
                 return self.finish(
@@ -396,7 +412,7 @@ class Coordinator:
             review_status="confirmed"
             if complete
             else "incomplete"
-            if role == "Reviewer" or reg.dispute or reg.corrections
+            if reason == "BUDGET_HOLD" or role == "Reviewer" or reg.dispute or reg.corrections
             else "not_reached",
             resume_at=(
                 "Policy"

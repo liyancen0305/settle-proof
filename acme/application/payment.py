@@ -442,3 +442,40 @@ class Operation:
             result = self.observe()
             with transaction(self.service) as db:
                 return self.finish(db, result)
+
+
+class Investigation(Operation):
+    """IT can only look up the immutable key. Never return the business snapshot."""
+
+    def authorized(self, db):
+        return self.cmd.kind == "lookup" and all(
+            allowed(db, self.actor, cap, self.cmd.invoice_id, self.service._now())
+            for cap in ("inspect_jobs", "query_bank")
+        )
+
+    def observe(self):
+        if not self.lookup:
+            raise Stale
+        return super().observe()
+
+
+def investigate(service, actor, cmd, request, cid):
+    from acme.application.service import Error
+
+    with service.stores.connect() as db:
+        row = db.execute(
+            "select invoice_id,version from payment where payment_id=?", (cmd.payment_id,)
+        ).fetchone()
+        if not row or not allowed(db, actor, "query_bank", row[0], service._now()):
+            return error("DENIED", cid)
+    lookup = Transfer(kind="lookup", invoice_id=row[0], version=row[1])
+    result = Investigation(service, actor, lookup, request, cid).run()
+    if isinstance(result, Error):
+        return result
+    return dict(
+        command_id=request.command_id,
+        payment_id=cmd.payment_id,
+        revision=result.snapshot["row_version"],
+        state=result.snapshot["payment"],
+        allowed_actions=["lookup"] if result.snapshot["payment"] == "UNKNOWN" else [],
+    )

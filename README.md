@@ -29,7 +29,7 @@ The importer requires an empty or identical destination under `data/invoices/` a
 ```sh
 .venv/bin/python tools/import_samples.py --verify-only
 .venv/bin/python main.py --help
-.venv/bin/python tools/check.py --through 14
+.venv/bin/python tools/check.py --through 15
 ```
 
 The gate runs Ruff and pytest with socket denial and deadlines. The intentional blocked socket produces a warning. Add `--junit PATH` for a persistent XML report at a fresh path. Prefer an external directory or `.acme-local/` for local runs.
@@ -56,6 +56,20 @@ On a held version, choose a field to inspect its source. For a stock shortage, o
 Use an independent approver after an edit. For $15,000, approve as AP first and switch to VP for the second step. **Approve & Next** commits one decision. A stale page asks for review and leaves the unsent reason on screen. Return requests more evidence. Reject closes the version. The demo samples zero basis points by default. The server still records the draw before automatic L1 approval.
 
 The worker continues eligible work on startup, including due simulated payments under the same demo policy as the CLI. It never supplies AP or VP decisions. Stop with Ctrl+C. Browser sessions expire on restart. Browser tests require loopback and Playwright Chromium from a local installation. Set `ACME_CHROMIUM` to a trusted installed executable if needed.
+
+### Audit and investigation
+
+Switch to **auditor** and open **Audit Trail**. Filter by invoice ID, version, actor, action and inclusive UTC dates. Follow a receipt link and use **Return to Audit Trail** to restore the filters in that tab. **Historical recording** opens an ordered, read-only view if an independent reviewer has cleared a private recording. The demo ships without a reviewed Live recording.
+
+Switch to **it** and open **IT Home**. Inspect worker and payment status before expanding a job under **Needs intervention**. Check its restricted trace and allowance. A timeout can still incur a charge. A budget hold stays with AP. For an exhausted transient model operation, verify recovery first, then record the changed dependency, local evidence ID and reason. Refresh to see the original job and linked repair. For uncertain transfers use **Look up original payment**. That operation cannot submit a transfer.
+
+Use **Feedback** on an invoice to distinguish a source revision from an extraction error or to record a decision observation. Evidence numbers refer to run events. Managers can adjudicate other people's business observations. Use **Technical feedback** from the job to cite the failed job and linked repair. The synthetic **it_peer** can adjudicate IT observations. Feedback leaves the recommendation, payment and policy unchanged.
+
+The [operations tests](tests/stages/test_s15_operations.py) seed disposable failures and reviewed synthetic recordings. Run them locally with the installed browser and loopback enabled.
+
+```sh
+.venv/bin/python -m pytest -q --disable-socket tests/stages/test_s15_operations.py
+```
 
 ## Quick start
 
@@ -121,9 +135,9 @@ Use a disposable output directory in place of the final dot to preview the table
 
 ## Limits and rationale
 
-The local demo trusts the host and synthetic identities. It uses a seeded payee directory, fixed policy and zero scheduling buffer. Real supplier verification, bank connectivity and production authentication are absent. Replay, pilot comparisons and multi-arm evaluation are later work. No Live experiment, model-quality comparison or savings measurement is claimed.
+The local demo trusts the host and synthetic identities. It uses a seeded payee directory, fixed policy and zero scheduling buffer. Real supplier verification, bank connectivity and production authentication are absent. Pilot comparisons and multi-arm evaluation are later work. No Live experiment, model-quality comparison or savings measurement is claimed.
 
-For authorized Live testing only, the dormant adapter requires server-side `ACME_ENABLE_LIVE=1`, `GROK_MODEL`, `XAI_API_KEY` and `ACME_LIVE_SHA256` matching the approved file. The opt-in command is `python main.py --invoice_path=data/invoices/invoice1.txt --mode=live --isolated-eval`. It can transmit minimized data and incur charges. Never put credentials in arguments. Only an injected HTTP transport was tested. Offline evaluation uses `--mode=offline --isolated-eval` and cannot dispatch.
+For authorized Live testing only, the dormant adapter requires server-side `ACME_ENABLE_LIVE=1`, `GROK_MODEL`, `XAI_API_KEY` and `ACME_LIVE_SHA256` matching the approved file. The opt-in command is `python main.py --invoice_path=data/invoices/invoice1.txt --mode=live --isolated-eval`. A real transport has no verified upper bound in this build. Enforcement stops it with BUDGET_HOLD before transmission. No credential is needed for the demo. Never put credentials in arguments. Only an injected HTTP transport was tested. Offline evaluation uses `--mode=offline --isolated-eval` and cannot dispatch.
 
 I kept the stock check independent of approval because a missing date can obscure a real shortage. For an operator investigating an anomaly, the quantities, source and responsible person are more useful than a single failed status. I also kept bank evidence separate so a lost response can be investigated without risking a duplicate debit.
 

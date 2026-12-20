@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block content %}
+{% macro security(rev) %}
+<input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="command_id" value="{{ new_key() }}"><input type="hidden" name="revision" value="{{ rev }}">
+{% endmacro %}
+{% macro allowance(b) %}
+<p>Remaining {{ b.remaining }} tokens · Settled {{ b.settled }} · Pending {{ b.pending }} · Soft {{ b.soft }} · Hard {{ b.hard }} · {{ b.policy }} {% if b.warning %}<b>Soft threshold reached</b>{% endif %}</p>
+{% endmacro %}
+{% if kind=="health" %}
+<h1 id="title">IT Home</h1>
+<article>Last successful review · {{ d.last_success or 'None recorded' }}
+<p>Worker {{ d.worker }} · Heartbeat age {{ d.heartbeat_age if d.heartbeat_age!=none else 'N/A' }} seconds · Ready {{ d.ready }} · Oldest eligible {{ d.oldest if d.oldest!=none else 'N/A' }} seconds</p>
+Outstanding payments {{ d.outstanding }} · Unknown {{ d.unknown }} · Investigate unknown payments with AP by original payment ID lookup only.</article>
+{% for p in d.investigations %}<form method="post" action="/api/v1/payments/{{ p.payment_id }}/lookup">{{ security(p.row_version) }}{{ p.state }} · {{ p.payment_id }} <button>Look up original payment</button></form>{% endfor %}
+<h2>Needs intervention</h2>
+<table><thead><tr><th>Cause</th><th>Count</th><th>Oldest (s)</th><th>Owner</th></tr></thead>
+<tbody>{% for cause,g in d.groups.items() %}<tr><td>{{ cause }}</td><td>{{ g.count }}</td><td>{{ g.oldest }}</td><td>{{ g.owner }}</td></tr>{% else %}<tr><td colspan="4">No open failures</td></tr>{% endfor %}</tbody></table>
+{% for j in d.jobs %}
+<article><details {% if j.repair_id %}open{% endif %}><summary>Job {{ j.event_id }} · {{ j.reason }}</summary>
+<p>{{ j.stage }} · {{ j.attempts }} attempts · Last successful stage {{ j.last_stage or "None" }} · Checkpoint {{ j.checkpoint }}</p>{{ allowance(j.budget) }}
+{% if j.linked_run %}<a href="/runs/{{ j.linked_run }}/trace">Restricted trace · {{ j.linked_run }}</a> · <a href="/feedback/{{ j.invoice_id }}">Technical feedback</a>{% endif %}
+{% if j.repair_id %}<p>Linked repair {{ j.repair_id }} · {{ j.repair.state }} · {{ j.repair.attempts }} attempts</p>{% endif %}
+{% if j.blocked %}<p>Repair unavailable · {{ j.blocked }}</p>
+{% else %}<form method="post" action="/api/v1/jobs/{{ j.event_id }}/repair">{{ security(j.row_version) }}
+<label>Changed cause<select name="changed_cause" required><option value="">Select verified change</option><option>DEPENDENCY_RESTORED</option><option>TRANSPORT_RESTORED</option></select></label>
+<label>Evidence reference<input name="evidence" required minlength="5"></label><label>Reason<input name="reason" required minlength="4"></label><button>Repair job</button></form>{% endif %}
+</details></article>{% endfor %}
+<h2>Model usage</h2><p>Failures {{ d.model_failures }} · {{ d.monthly.month }} monitoring only · Known USD {{ d.monthly.known_usd }} · Unknown fees {{ d.monthly.unknown }} · {{ d.monthly.sources }}</p>
+{% for i,b in d.budgets.items() %}<article>{{ i }}{{ allowance(b) }}</article>{% endfor %}
+{% elif kind=="audit" %}
+<h1 id="title">Audit Trail</h1>
+<form class="search">{% for k in ['invoice_id','version','actor','action','start','end'] %}<label>{{ k|replace('_',' ')|title }}<input name="{{ k }}" type="{{ 'date' if k in ('start','end') else 'text' }}" value="{{ request.query_params.get(k,'') }}"></label>{% endfor %}<button>Filter</button></form>
+{% for e in d.events %}<article>{{ e.recorded_at }} · {{ e.actor_id }} · {{ e.action }}<p>{{ e.invoice_id }} · Version {{ e.version }}</p>
+<a href="/invoices/{{ e.invoice_id }}/versions/{{ e.version }}/receipt?as_of_event_id={{ e.event_id }}">Receipt at event {{ e.event_id }}</a></article>{% else %}No visible events{% endfor %}
+{% elif kind=="feedback" %}
+<h1 id="title">Feedback</h1>
+{% for f in d['items'] %}<article>{{ f.id }} · {{ f.actor }} · {{ f.data.category }} · {{ f.data.cause }} · {{ f.data.target }} · {{ f.data.reason }} · Evidence {{ f.data.evidence }}
+<p>{{ f.verdict or 'Unverified' }} {{ f.reviewer or '' }}</p>
+{% if f.can_judge %}<form method="post" action="/api/v1/feedback/{{ f.id }}/adjudications">{{ security(d.revision) }}
+<label>Verdict<select name="verdict"><option>verified</option><option>disputed</option><option>inconclusive</option></select></label>
+<label>Cause<input name="cause" required></label><label>Evidence event<input name="evidence" required value="{{ f.data.evidence }}"></label><label>Reason<input name="reason" required></label><button>Adjudicate</button></form>{% endif %}</article>{% endfor %}
+{% for cat in d.categories if d.ref or cat=="technical" %}
+<article><h2>{{ cat|title }} feedback</h2>
+<form method="post" action="/api/v1/feedback">{{ security(d.revision) }}
+<input type="hidden" name="invoice_id" value="{{ d.invoice_id }}"><input type="hidden" name="version" value="{{ d.version }}"><input type="hidden" name="category" value="{{ cat }}">
+<label>Run ID<input name="run_id" value="{{ d.ref.run_id if d.ref else '' }}" required></label>
+<label>Cause<select name="cause">{% for c in {'extraction':['extraction_error','vendor_revision'],'decision':['accept','challenge','alternative'],'technical':['technical_failure']}[cat] %}<option>{{ c }}</option>{% endfor %}</select></label>
+<label>{{ 'Repair ID or failed job ID' if cat=='technical' else 'Target' }}<input name="target" required value="{{ 'decision' if cat=='decision' else 'total' if cat=='extraction' else '' }}"></label>
+<label>{{ 'Failed job ID' if cat=='technical' else 'Evidence event' }}<input name="evidence" required value="{{ d.ref.event_id if cat!='technical' else '' }}"></label>
+<label>Reason<input required name="reason"></label><button>Record {{ cat }} feedback</button></form></article>
+{% else %}<p>No eligible run or submission permission.</p>{% endfor %}
+{% else %}
+<h1 id="title">{{ d.label or 'Restricted run trace' }}</h1>
+{% if d.run_id %}<p>{{ d.run_id }} · {{ d.original_time }} · Version {{ d.version }} · {{ d.policy }} · {{ d.workflow }} · Schema {{ d.schema_version }}</p>
+<ol>{% for e in d.events %}<li><article>{{ e.stage }} · {{ e.prompt }} · {{ e.result }} · Corrections {{ e.corrections }}
+{% if e.recommendation %} · {{ e.recommendation }}{% endif %}{% if e.verdict %} · {{ e.verdict }}{% endif %}
+{% if e.correction %} · {{ money(e.correction[0]) }} → {{ money(e.correction[1]) }}{% endif %}
+{% for c in e.calls %}<p>{{ c.model }} · Attempt {{ c.attempt }} · {{ c.status }} · {{ c.latency_ms }} ms · In {{ c.input_tokens }} / Out {{ c.output_tokens }} · {{ c.fee_source }} {{ c.fee_usd or '' }}</p>{% endfor %}
+{% if e.tool %}<p>{{ e.tool }} · {{ e.request }} · {{ e.duration_ns }} ns · <a href="#{{ e.evidence_id }}">Evidence</a></p>{% endif %}</article></li>{% endfor %}</ol>
+{% for id,a in d.evidence.items() %}<p id="{{ id }}">{{ id }} · {{ a.result }}{% if kind=="replay" and a.amount_minor!=none %} · {{ money(a.amount_minor) }}{% endif %}</p>{% endfor %}{% endif %}
+{% endif %}
+{% endblock %}
