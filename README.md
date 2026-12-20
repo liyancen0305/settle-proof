@@ -74,6 +74,24 @@ Use `--workspace PATH` to select a persistent demo directory. It defaults to `.a
 
 For the isolated date boundary run `python -m pytest -q --disable-socket tests/stages/test_s08_approval.py -k t08_dates`. Removing only the optional issue date preserves the clean $500 route. Missing due date with no trusted terms holds for DUE_DATE_REQUIRED.
 
+## SettleProof approval demo
+
+After Offline setup, run this command from the checkout.
+
+```sh
+.venv/bin/python -m acme.entrypoints.approval_demo
+```
+
+Open the printed loopback URL (127.0.0.1 on port 8325). This separate Acme workspace uses synthetic invoices, offline critique and simulated payments. No upload is needed. Under **Demo user** select the account below and click **Switch user**. On a phone, open **Menu** first. Click **Ready for my approval** to filter the work list, then **Review & Approve** on the relevant row. Opening the panel never submits a decision.
+
+1. **approver · AP** starts with two decisions. Open **DEMO-AP-2500** ($2,500). Check the source under **Fields and evidence**. **Approve & Next** in **Ready for your approval** records only the current AP decision. No VP step is required. The next case is still waiting.
+2. **vp · VP** starts with one decision. Open **DEMO-VP-15000** ($15,000). Check the prior synthetic AP approval by **approver** and choose **Approve & Next**. The second decision completes the route.
+3. **DEMO-HANDOFF-18000** ($18,000) requires **approver · AP** first, then **vp · VP**. Use **Review & Approve** and **Approve & Next** for each account. VP cannot act early. Payment is planned for a future date. Inspect **Decision Receipt** for the recorded decisions and separate payment status.
+
+**editor · AP** can expand **Upload invoices** on Home. **Needs verification** opens held work. Use **Verify supplier** or **View findings** to inspect a hold. AP must resolve it before approval. **manager · AP Manager** can manage work but has no default AP approval grant. After a correction, a different eligible reviewer must act.
+
+Stop the foreground server with Ctrl+C. Rerun the same command to retain decisions, assignments and evidence in `.acme-local/approval-demo`. For another independent walkthrough, append `--directory .acme-local/approval-demo-2 --port 8326` with a new empty directory and free port. Never delete an existing workspace to restart.
+
 ## Loopback workspace
 
 Use separate private paths for each demo, Shadow, scenario parent and evaluation. The quick start above shares the default demo with this UI. Use a fresh path on both intake and serve commands for an independent rehearsal.

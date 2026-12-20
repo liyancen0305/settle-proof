@@ -26,7 +26,7 @@ from tools.rehearse import require as verify
 
 
 @contextmanager
-def serve(app):
+def serve(app, *, approval_demo=False):
     ready = Event()
 
     class Local(uvicorn.Server):
@@ -36,7 +36,11 @@ def serve(app):
 
     server = Local(
         uvicorn.Config(
-            create_app(app), ws="none", access_log=False, proxy_headers=False, log_config=None
+            create_app(app, approval_demo=approval_demo),
+            ws="none",
+            access_log=False,
+            proxy_headers=False,
+            log_config=None,
         )
     )
     with socket.socket() as sock:

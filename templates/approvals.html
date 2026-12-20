@@ -3,7 +3,7 @@
 <h1 id="title">Needs my decision</h1>
 {% for r in rows['items'] %}
 <article><h2><a href="/invoices/{{ r.invoice_id }}/versions/{{ r.version }}">{{ r.invoice_number }} · Version {{ r.version }}</a></h2>
-<strong>{{ money(r.amount_minor) }} · {{ r.step }} decision</strong>
+<strong>{{ money(r.amount_minor) }} · {{ r.step }} decision</strong> <a class="action" href="/invoices/{{ r.invoice_id }}/versions/{{ r.version }}#eligibility">Review &amp; Approve</a>
 <p>L{{ r.route.effective }} · {{ r.route.reasons|join(' · ') }} · Due {{ r.due_date or 'unknown' }}</p></article>
-{% else %}<article>No decisions waiting.</article>{% endfor %}
+{% else %}<article>No decisions waiting. Only invoices ready for your authority appear here. <a href="/invoices">Review invoice status</a></article>{% endfor %}
 {% endblock %}

@@ -58,6 +58,7 @@ const link=r=>"/invoices/"+r.invoice_id+"/versions/"+r.version;
 document.addEventListener("submit",async event=>{
   const form=event.target;
   if(!form.matches(".review"))return;
+  if(form.dataset.submitting){event.preventDefault();return}
   event.preventDefault();
   const button=event.submitter, body=Object.fromEntries(new FormData(form,button));
   const next=body.decision==="next";
@@ -71,7 +72,7 @@ document.addEventListener("submit",async event=>{
   if(body.unsolicited)body.unsolicited=true;
   if(!body.email_url)delete body.email_url;
   const url=link({invoice_id:form.dataset.id,version:form.dataset.version});
-  button.disabled=true;
+  form.dataset.submitting="true";button.disabled=true;
   try{
     const result=await fetch(form.getAttribute("action"),{method:"POST",headers:{"Content-Type":"application/json","If-Match":form.dataset.revision,"X-CSRF-Token":form.dataset.csrf,"Idempotency-Key":crypto.randomUUID()},body:JSON.stringify(body)});
     if([401,403].includes(result.status)){window.location.reload();return}
@@ -85,6 +86,8 @@ document.addEventListener("submit",async event=>{
       const prior=document.querySelector("main > article");
       if(prior)prior.replaceWith(doc.querySelector("main > article"));
       document.querySelector("#title").textContent=doc.querySelector("#title").textContent;
+      const pinned="main > a[href*='/receipt?']";
+      if(doc.querySelector(pinned))document.querySelector(pinned).href=doc.querySelector(pinned).href;
       bindViewers();
       warning.textContent="Facts changed. Review again. Unsent note · "+draft;
       warning.scrollIntoView();return;
@@ -102,7 +105,20 @@ document.addEventListener("submit",async event=>{
     if(!queue.ok)throw Error();
     const {items}=await queue.json();
     if(items.length)window.location.assign(link(items[0]));
-    else document.querySelector("#review").textContent="No decisions waiting.";
+    else {
+      const fresh=await fetch(url);
+      if(!fresh.ok)throw Error();
+      const doc=new DOMParser().parseFromString(await fresh.text(),"text/html");
+      const updated=doc.querySelector("#review");
+      if(!updated||updated.dataset.actor!==document.querySelector("#review").dataset.actor){window.location.reload();return}
+      const done=document.createElement("p");
+      done.textContent="No decisions waiting.";
+      updated.prepend(done);
+      document.querySelector("#review").replaceWith(updated);
+      document.querySelector(".record").replaceWith(doc.querySelector(".record"));
+      document.querySelector("main > a[href*='/receipt?']").href=doc.querySelector("main > a[href*='/receipt?']").href;
+      bindViewers();
+    }
   }catch{warning.textContent="Refresh to confirm the result before trying again."}
-  finally{button.disabled=false}
+  finally{delete form.dataset.submitting;button.disabled=false}
 });

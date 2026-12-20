@@ -15,3 +15,12 @@ window.addEventListener("pagehide", () => { document.body.hidden = true; });
 window.addEventListener("pageshow", event => {
   if (event.persisted) window.location.reload();
 });
+const returnLink=document.querySelector("#back-list");
+if(returnLink && document.referrer){
+  const prior=new URL(document.referrer);
+  if(prior.origin===location.origin && ["/","/invoices","/approvals"].includes(prior.pathname)){
+    returnLink.href=prior.pathname+prior.search;
+    returnLink.textContent="Return to list";
+  }
+}
+if(location.hash==="#progress") document.querySelector("#progress")?.setAttribute("open","");

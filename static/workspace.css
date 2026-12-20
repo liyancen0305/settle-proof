@@ -114,3 +114,64 @@ body.shadow { display:block }
  .shadow input,.shadow select,.shadow textarea,.shadow button { width:100%; min-width:0; max-width:100% }
  .shadow h1 { font-size:1.65rem }
 }
+
+/* Invoice workspace */
+aside strong small { color:#cee4ed }
+aside nav { margin:1.2rem 0; gap:.12rem }
+aside nav a { padding:.55rem .75rem }
+main:has(.counts,.record) { max-width:none; padding:1.3rem 3.2% 3rem }
+main:has(.counts,.record) h1 { margin:.4rem 0; font-size:1.75rem }
+.counts,.facts { display:grid; gap:1rem; grid-template-columns:repeat(3,minmax(0,1fr)) }
+.counts { margin:1rem 0 }
+.counts a { border-radius:.65rem; background:white; border:1px solid #c9d9df; padding:.85rem; display:flex; align-items:center; gap:.8rem; text-decoration:none }
+.counts strong { font-size:1.65rem; line-height:1.3 }
+.counts a:first-child,.counts a[aria-current] { background:#dbf3ed; border-color:#57aa98 }
+.counts:has([aria-current]) a:not([aria-current]) { background:white; border-color:#c9d9df }
+.filters,.intake { display:inline-block; vertical-align:top; margin-right:.6rem }
+.filters[open],.intake[open] { display:block; margin-bottom:1rem }
+.filters summary,.intake summary { padding:.55rem .8rem; background:white; border:1px solid #c9d9df; border-radius:.45rem; width:fit-content }
+.search label { width:11rem; max-width:100% }
+.work,.eligibility { padding:1rem 1.25rem; background:white; border:1px solid #ccdce2; border-radius:.65rem }
+.work header { font-size:1.08rem; justify-content:start }
+.work header strong { margin-left:auto }
+.work header span,.quiet { color:#485f74; font-size:.95rem }
+.facts { grid-template-columns:1fr 1.35fr 1.55fr 1.25fr; margin:.8rem 0 }
+.facts small:first-child,.eligibility>small { margin:0 0 .25rem; font-weight:650; color:#455f76; font-size:.83rem }
+.facts a.action { display:inline-block; padding:.5rem .75rem }
+.work footer { border-top:1px solid #e1eaee; padding-top:.55rem; color:#435b71; font-size:.87rem }
+.work footer small { margin:0; font-size:.79rem }
+.positive { color:#006354 }
+.hold { color:#963d0b }
+.eligibility { margin:1rem 0; border-top:4px solid #007769; scroll-margin-top:1rem }
+.eligibility.waiting { border-top-color:#95601a }
+.eligibility h2 { margin:.15rem 0; font-size:1.45rem }
+.eligibility p { margin:.5rem 0 }
+.eligibility .decision { position:static; max-height:none; overflow:visible; box-shadow:none; padding:.6rem 0 0; border-top:1px solid #ccdce2 }
+.eligibility form.review { margin:0; padding:.4rem; background:#eef7f6 }
+.eligibility button:disabled { opacity:1; background:#dce5eb; color:#445569; cursor:not-allowed }
+.record { padding:.65rem 1rem }
+#progress { margin:.8rem 0 }
+@media(max-width:1100px) {
+ .facts { grid-template-columns:repeat(2,minmax(0,1fr)) }
+ .counts { gap:.4rem }
+ .counts a { display:block; font-size:.85rem; padding:.55rem }
+ .counts strong { display:block }
+ .bar { padding:.6rem 4%; font-size:.8rem; gap:.45rem .8rem }
+ .work,.eligibility { padding:.8rem }
+ .work header { gap:.3rem; font-size:.98rem }
+ .work header span { order:3; flex-basis:100% }
+ .facts { font-size:.93rem; gap:.7rem }
+ .facts a.action { padding:.5rem; font-size:.89rem }
+ .facts small { font-size:.82rem }
+ .eligibility .decision label { display:block }
+ .eligibility .decision button { max-width:95% }
+}
+
+.list-title h2 { margin:.7rem 0 .2rem }
+@media(max-width:600px) {
+ main:has(.counts) header h1 { font-size:1.35rem }
+ main:has(.counts) > header > .action { font-size:.83rem; padding:.5rem }
+ main:has(.counts) > header { gap:.4rem }
+ .work header a { min-width:0 }
+ .counts { margin:.7rem 0 }
+}

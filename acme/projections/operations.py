@@ -166,6 +166,7 @@ def item_view(db, s, actor, now, row, detail=False):
 
 def queue(db, actor, now, q, scope, service):
     from acme.projections import deadlines
+    from acme.projections.worklist import task_priority
 
     settings = service.app.settings
     tasks = q.kind == "tasks"
@@ -196,13 +197,7 @@ def queue(db, actor, now, q, scope, service):
         number = inv["invoice_number"] if inv else None
         supplier = inv["supplier"] if inv else None
         due = inv["due_date"] if inv else None
-        priority = (
-            "High"
-            if t["kind"] in ("Compare invoices", "DUPLICATE_SETTLEMENT", "PAID_REVISION")
-            or due
-            and due <= now[:10]
-            else "Normal"
-        )
+        priority = task_priority(t["kind"], due, now)
         if (
             q.status
             and status != q.status

@@ -1,0 +1,3 @@
+{% if x.reasons %}{{ x.reasons[0] }}
+{% if x.reasons|length>1 %}<details><summary>+{{ x.reasons|length-1 }} more</summary><ul>{% for reason in x.reasons[1:] %}<li>{{ reason }}</li>{% endfor %}</ul></details>{% endif %}
+{% elif x.clear %}None{% else %}No confirmed clearance{% endif %}

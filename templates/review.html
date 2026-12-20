@@ -7,6 +7,20 @@
 {% macro responses() %}<label>Response evidence<select required name="response_id">{% for e in view.entries if e.kind=='response' %}<option value="{{ e.id }}">{{ e.person }} · {{ e.reason }}</option>{% endfor %}</select></label>{% endmacro %}
 <section id="review" data-actor="{{ user.actor }}">
 <script defer src="/static/review.js"></script>
+<section class="eligibility {{ 'waiting' if not view.step }}" id="eligibility" tabindex="-1">
+{% include "eligibility.html" %}
+{% if view.step and (rows.step is undefined or rows.step==view.step) and rows.row_version==f.row_version %}
+<div class="decision">{{ form(base~'/decisions',view.step~' decision') }}
+<input type="hidden" name="step" value="{{ view.step }}"><input type="hidden" name="round_id" value="{{ a.round_id }}">
+<input type="hidden" name="anchor" value="{{ (view.rows|selectattr('name','equalto','total')|first).id }}">
+<small>Approve &amp; Next applies only to this invoice.</small>
+<label>Decision reason<input name="reason" maxlength="500" aria-describedby="required"></label><span id="required" role="alert"></span>
+{% for v,label in [('approve','Approve'),('next','Approve & Next'),('return','Return'),('reject','Reject')] %}<button name="decision" value="{{ v }}">{{ label }}</button>{% endfor %}</form></div>
+{% endif %}
+</section>
+<details id="progress"><summary>Processing Progress · {{ rows.status or f.workflow }}</summary>
+{% set labels={'agent.Reviewer':'Independent AI critique','agent.Approval':'AI proposal','agent.Extraction':'Extraction','agent.Validation':'Validation','agent.Tool':'Evidence check','intake.draft_created':'Intake','authorize':'Approval route evaluated','decide':'Human decision'} %}
+<ol>{% for e in rows.events %}<li>Event {{ e.event_id }} · {{ labels.get(e.action,e.action) }}</li>{% else %}<li>Open the Decision Receipt for historical evidence.</li>{% endfor %}</ol></details>
 <h2><a href="/invoices/{{ f.invoice_id }}/versions/{{ f.version }}">{{ f.invoice_number }} · Version {{ f.version }}</a> · <span id="approval-state">{{ a.state or 'Pending Verification' }}</span> · Payment <span id="payment-state">{{ f.payment }}</span></h2>
 {% if a.effective %}<p>Amount tier L{{ a.amount_floor }} · Required L{{ a.effective }} · {{ a.reasons|join(' · ') }} · Owner {{ a.owner or 'None' }}</p>
 {% if a.draw is defined %}<p>Sampling draw {{ a.draw }} · Original rate {{ a.rate }} basis points · {{ 'AP required' if a.sampled else 'Outside sample' }}</p>{% endif %}{% endif %}
@@ -14,7 +28,7 @@
 <div class="split">
 {% include "source.html" %}
 <div class="actions">
-<article><h2>Review findings</h2>
+<article id="findings" tabindex="-1"><h2>Review findings</h2>
 {% if f.edit %}<p>Human proposal {{ money(f.edit.amount_minor) }} · {{ f.edit.actor }} · {{ f.edit.reason }} · <a href="/invoices/{{ f.invoice_id }}/versions/{{ f.version-1 }}">Prior evidence</a></p>{% endif %}
 <p>Proposed {{ money(f.agent.final.amount_minor) if f.agent and f.agent.final else 'Unavailable' }} · Accepted {{ money(f.amount_minor) if f.state=='SEALED' else 'Pending' }}</p>
 {% for h in f.holds %}<p>{{ h }}</p>{% endfor %}
@@ -25,7 +39,7 @@
 </article>
 {% set case=view.case %}{% set task=view.task %}
 {% if f.workflow=='PENDING_VERIFICATION' and 'verify' in view.caps %}
-<article><h2>Pending Verification</h2>
+<article id="verification"><h2>Pending Verification</h2>
 {% if case %}<p aria-live="polite">Waiting on {{ case.party }} · {{ case.days }} days · {{ case.contacts }} follow-ups logged</p>{% endif %}
 {{ form('/api/v1/verifications','Open verification') }}<label>Waiting On<input name="party" required></label>{{ reason() }}<button>Start verification</button></form>
 {% if task %}{% set events='/api/v1/tasks/'~task.task_id~'/events' %}
@@ -59,12 +73,4 @@
 <label>Evidence<select name="anchor" required>{% for r in view.rows if r.id %}<option value="{{ r.id }}">{{ r.name }} · {{ r.value }}</option>{% endfor %}</select></label>
 {{ reason() }}<button>Submit correction</button></form></details>{% endif %}
 </div></div>
-{% if view.step %}
-<div class="decision">{{ form(base~'/decisions',view.step~' decision') }}
-<input type="hidden" name="step" value="{{ view.step }}"><input type="hidden" name="round_id" value="{{ a.round_id }}">
-<input type="hidden" name="anchor" value="{{ (view.rows|selectattr('name','equalto','total')|first).id }}">
-<small>Approve &amp; Next applies only to this invoice.</small>
-<label>Decision reason<input name="reason" maxlength="500" aria-describedby="required"></label><span id="required" role="alert"></span>
-{% for v,label in [('approve','Approve'),('next','Approve & Next'),('return','Return'),('reject','Reject')] %}<button name="decision" value="{{ v }}">{{ label }}</button>{% endfor %}</form></div>
-{% endif %}
 </section>

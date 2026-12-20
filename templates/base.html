@@ -1,13 +1,13 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Acme Payables · {{ user.role }}</title>
+<title>SettleProof · Acme Payables · {{ user.role }}</title>
 <link rel="stylesheet" href="/static/workspace.css">
 <script defer src="/static/workspace.js"></script></head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <aside>
-<header><strong>Acme <span>Payables</span></strong>
+<header><strong>Settle<span>Proof</span><small>Acme Payables</small></strong>
 <button id="menu" aria-expanded="false" aria-controls="rail">Menu</button></header>
 <div id="rail">
 <nav aria-label="Workspace">
@@ -19,6 +19,7 @@
 <form method="post" action="/api/v1/demo/session">
 <input type="hidden" name="csrf" value="{{ user.csrf }}">
 <input type="hidden" name="command_id" value="{{ command_id }}">
+{% if guided %}<p class="demo-guide">Synthetic demo<br>AP · approver<br>VP · vp</p>{% endif %}
 <label for="actor">Demo user</label>
 <select name="actor" id="actor">
 {% for name,role in actors.items() %}<option value="{{ name }}" {% if user.actor==name %}selected{% endif %}>{{ name }} · {{ role[0] }}</option>{% endfor %}

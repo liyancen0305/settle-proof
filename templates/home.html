@@ -3,12 +3,12 @@
 {% set heading={'IT':'Worker operations','VP':'Approval overview','CFO':'Financial overview','Auditor':'Invoice register'} %}
 <header><h1 id="title">{{ (rows.business_number or 'Invoice') if detail else heading.get(user.role,'AP work queue') if home else 'Invoices' }}</h1>
 {% if home and (rows or brief) %}<a class="action" href="/invoices">Search invoices</a>
-{% elif detail %}<a href="/invoices">All invoices</a>
+{% elif detail %}<a id="back-list" href="/invoices">All invoices</a>
 {% elif home %}<a href="/">Refresh</a>{% endif %}
 </header>
 {% if brief %}{% include "brief.html" %}{% endif %}
 {% if home and "verify" in user.capabilities %}<p><a href="/tasks?status=Open">Open tasks by priority</a> · <a href="/notifications">Assignment history and requests</a></p>{% endif %}
-{% if not detail and "edit" in user.capabilities %}{% include "upload.html" %}{% endif %}
+
 {% if brief %}
 {% elif not rows %}
 {% if user.dead_letters is defined %}
@@ -20,13 +20,16 @@
 {% elif detail %}
 {% if user.role in ("AP","VP","AP Manager") %}<a href="/feedback/{{ rows.invoice_id }}">Feedback</a>{% endif %}
 <a class="action" href="/invoices/{{ rows.invoice_id }}/versions/{{ rows.version }}/receipt?as_of_event_id={{ rows.cutoff }}">Decision Receipt</a>
-<article><h2>{{ rows.supplier or 'Supplier unverified' }}</h2>
+<article class="record"><details><summary>Invoice information · {{ rows.workflow }} · {{ money(rows.amount_minor) }}</summary><h2>{{ rows.supplier or 'Supplier unverified' }}</h2>
 {% for label,key in [('Invoice ID','invoice_id'),('Version','version'),('Revision','row_version'),('Workflow','workflow'),('Payment','payment'),('Due','due_date'),('Owner','owner'),('Next action','next_action'),('Receipt','receipt_id'),('Event','cutoff')] %}
 <p><strong>{{ label }}</strong> {{ rows[key] if rows[key]!=none else 'Unknown' }}</p>{% endfor %}
 <p>{{ rows.reason_codes|join(' · ') }}</p>
-<strong>{{ money(rows.amount_minor) }}</strong></article>
+<strong>{{ money(rows.amount_minor) }}</strong></details></article>
 {% if view %}{% include "review.html" %}{% endif %}
+{% elif rows.counts is defined and user.role in ('AP','AP Manager','VP') and 'evidence' in user.capabilities %}
+{% include "worklist.html" %}
 {% else %}
+{% if "edit" in user.capabilities %}{% include "upload.html" %}{% endif %}
 {% if not home %}
 <form class="search" action="/invoices"><label>Invoice number<input name="number" required maxlength="96" value="{{ request.query_params.get('number','') }}"></label><button>Search</button><a href="/invoices">Clear</a></form>
 {% endif %}

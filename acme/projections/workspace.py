@@ -27,12 +27,14 @@ DESTINATIONS = {
 class Browse(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     kind: Literal["session", "invoices", "detail"]
+    presentation: bool = False
+    focus: Literal["ready", "verify", "high"] | None = None
     cursor: int = Field(default=0, ge=0, lt=2**31)
     limit: int = Field(default=25, ge=1, le=100)
     number: str | None = Field(default=None, min_length=1, max_length=96)
     supplier: str | None = Field(default=None, min_length=1, max_length=96)
     owner: str | None = Field(default=None, min_length=1, max_length=96)
-    priority: Literal["held", "routine"] | None = None
+    priority: Literal["held", "routine", "High", "Normal", "Urgent"] | None = None
     state: Workflow | None = None
     invoice_id: Key | None = None
 
@@ -114,6 +116,9 @@ def workspace(service, actor, filters, cid):
             raise ValueError
         if q.kind == "invoices" and "read" not in caps:
             return error("DENIED", cid)
+        from acme.projections.worklist import describe, rank
+
+        counts = dict(ready=0, verify=0, high=0)
         items = []
         total = held = waiting_vp = planned = 0
         for invoice, version in db.execute(
@@ -140,8 +145,23 @@ def workspace(service, actor, filters, cid):
             )
             row["supplier"] = result.snapshot.get("supplier")
             row["priority"] = "held" if row["workflow"] == "PENDING_VERIFICATION" else "routine"
+            if (
+                (q.kind == "invoices" or q.presentation)
+                and "document_id" in result.snapshot
+                and service.app.settings.profile != "pilot"
+            ):
+                describe(db, service, actor, now, result.snapshot, row, q.kind == "detail")
             if q.kind == "detail":
                 return row
+            flags = dict(
+                ready=row.get("ready", False),
+                verify=row.get("blocked", False),
+                high=row.get("rank") in ("High", "Urgent"),
+            )
+            for key, value in flags.items():
+                counts[key] += value
+            if q.focus and not flags[q.focus]:
+                continue
             if any(
                 value and value.casefold() not in str(row.get(k) or "").casefold()
                 for k, value in (
@@ -155,19 +175,20 @@ def workspace(service, actor, filters, cid):
                 q.state
                 and row["workflow"] != q.state
                 or q.priority
-                and row["priority"] != q.priority
+                and q.priority not in (row["priority"], row.get("rank"))
             ):
                 continue
-            if q.cursor <= total < q.cursor + q.limit:
-                items.append(row)
+            items.append(row)
             total += 1
             held += row["priority"] == "held"
             waiting_vp += row["disposition"] == "WAIT_VP"
             planned += row["payment"] == "PLANNED"
         if q.kind == "detail":
             return error("MISSING", cid)
+        items.sort(key=lambda row: rank(row) if "rank" in row else (4, "", ""))
         return dict(
-            items=items,
+            counts=counts,
+            items=items[q.cursor : q.cursor + q.limit],
             total=total,
             held=held,
             waiting_vp=waiting_vp,

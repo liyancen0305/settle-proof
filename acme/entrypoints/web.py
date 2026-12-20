@@ -155,10 +155,14 @@ async def execute(request, service, session, model, make_command):
     )
 
 
-def create_app(service, *, worker=True):
+def create_app(service, *, worker=True, approval_demo=False):
     if service.app.settings.mode != Mode.OFFLINE:
         raise ValueError
     demo = service.app.settings.profile == Profile.DEMO
+    # Loopback ports share a cookie jar. Separate each guided demo launch
+    # from the ordinary workspace and from expired in-memory demo sessions.
+    guided = demo and approval_demo
+    cookie_name = "settle_approval_" + opaque() if guided else COOKIE
     sessions = {}
     guard = Lock()
     identities = {a: service.fixture(a) for a in FIXTURES}
@@ -188,7 +192,7 @@ def create_app(service, *, worker=True):
         return sid
 
     def session(request):
-        current = sessions.get(request.cookies.get(COOKIE))
+        current = sessions.get(request.cookies.get(cookie_name))
         if not current:
             raise Problem(401)
         return current
@@ -199,7 +203,7 @@ def create_app(service, *, worker=True):
         app.state.expire_pilot = lambda sid: sessions.pop(sid, None)
 
     def cookie(response, sid):
-        response.set_cookie(COOKIE, sid, httponly=True, samesite="strict")
+        response.set_cookie(cookie_name, sid, httponly=True, samesite="strict")
         return response
 
     def describe(current):
@@ -280,7 +284,7 @@ def create_app(service, *, worker=True):
                     "insert into identity_switch values(?,?,?,?)",
                     (key.command_id, old.actor, body.actor, service._now()),
                 )
-            del sessions[request.cookies[COOKIE]]
+            del sessions[request.cookies[cookie_name]]
             sid = issue(body.actor, key.command_id)
             response = (
                 RedirectResponse("/?switched=1", 303)
@@ -296,12 +300,20 @@ def create_app(service, *, worker=True):
             "limit",
             "number",
             "supplier",
+            "focus",
             "owner",
             "state",
             "priority",
         } or len(params) != len(request.query_params.multi_items()):
             raise Problem(422)
-        q = Browse(kind="detail" if invoice_id else "invoices", invoice_id=invoice_id, **params)
+        if not request.url.path.startswith("/api/"):
+            params = {k: v for k, v in params.items() if v}
+        q = Browse(
+            presentation=not request.url.path.startswith("/api/"),
+            kind="detail" if invoice_id else "invoices",
+            invoice_id=invoice_id,
+            **params,
+        )
         return query(service, current, **q.model_dump())
 
     @app.get("/api/v1/invoices")
@@ -314,7 +326,7 @@ def create_app(service, *, worker=True):
     @app.get("/invoices/{invoice_id}")
     @app.get("/invoices/{invoice_id}/versions/{version}")
     def page(request: Request, invoice_id: str | None = None, version: int | None = None):
-        sid = request.cookies.get(COOKIE)
+        sid = request.cookies.get(cookie_name)
         home = request.url.path == "/"
         if home and service.app.settings.profile == Profile.PILOT:
             if sid is None:
@@ -381,6 +393,31 @@ def create_app(service, *, worker=True):
                     cutoff=historical.cutoff,
                     payment=historical.payment["state"],
                 )
+        view = None
+        if invoice_id and "evidence" in user["capabilities"]:
+            # An offline worker can advance between the projection and evidence
+            # reads. Retry the pinned version once, then fail closed in the panel.
+            for attempt in range(2):
+                view = checked(
+                    service.query(
+                        current.principal,
+                        invoice_id,
+                        dict(kind="verification", version=rows["version"]),
+                    )
+                )
+                if (
+                    attempt
+                    or "panel" not in rows
+                    or (
+                        rows["row_version"] == view["f"]["row_version"]
+                        and rows["step"] == view["step"]
+                    )
+                ):
+                    break
+                fresh = browse(request, current, invoice_id)
+                if fresh["version"] != rows["version"]:
+                    break
+                rows = fresh
         next_url = (
             str(request.url.include_query_params(cursor=rows["cursor"]))
             if rows and rows.get("cursor")
@@ -395,17 +432,10 @@ def create_app(service, *, worker=True):
                     actors=FIXTURES if demo else {},
                     command_id=opaque(),
                     home=home,
+                    guided=guided,
                     brief=brief,
                     detail=invoice_id,
-                    view=checked(
-                        service.query(
-                            current.principal,
-                            invoice_id,
-                            dict(kind="verification", version=rows["version"]),
-                        )
-                    )
-                    if invoice_id and "evidence" in user["capabilities"]
-                    else None,
+                    view=view,
                     rows=rows,
                     next_url=next_url,
                 ),
