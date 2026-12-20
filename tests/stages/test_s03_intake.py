@@ -50,7 +50,9 @@ def counts(app):
     with app.stores.connect("bank") as bank:
         assert {
             r[0] for r in bank.execute("select name from sqlite_master where type='table'")
-        } == {"migration", "workspace"}
+        } == {"migration", "workspace", "ledger", "transfer", "journal"}
+        assert not bank.execute("select 1 from transfer").fetchone()
+        assert not bank.execute("select 1 from journal").fetchone()
     with app.stores.connect() as db:
         assert not list(db.execute("pragma foreign_key_check"))
         return tuple(

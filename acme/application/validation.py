@@ -112,7 +112,7 @@ def guard(db, invoice, version, now, peer_event):
 
     rows = dict(
         db.execute("""select i.invoice_id,p.ref from invoice i join validation_pass p on p.invoice_id=i.invoice_id and p.version=i.current_version
-        where p.rowid=(select max(rowid) from validation_pass where invoice_id=i.invoice_id and version=i.current_version)""")
+        where i.workflow<>'SUPERSEDED' and p.rowid=(select max(rowid) from validation_pass where invoice_id=i.invoice_id and version=i.current_version)""")
     )
     if (
         invoice not in rows

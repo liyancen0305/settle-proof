@@ -263,3 +263,48 @@ for table in ("authorization_basis", "decision"):
 APPROVAL += prohibit("approval_round", "delete") + prohibit(
     "approval_round", "update of round_id,basis_id,level,opened_at"
 )
+
+PAYMENTS = (
+    """
+create unique index payment_per_version on payment(invoice_id,version);
+create unique index one_open_or_paid_obligation on payment(canonical_id) where state not in ('CANCELLED','FAILED');
+create unique index payment_attempt_once on payment_attempt(payment_id,attempt_number);
+create table dispatch_request(actor_id text not null references actor,command_id text not null,
+ fingerprint text not null,attempt_id text not null unique references payment_attempt,primary key(actor_id,command_id)) strict;
+create trigger reserved_command before insert on command_result
+ when exists(select 1 from dispatch_request where actor_id=new.actor_id and command_id=new.command_id
+ and fingerprint<>new.fingerprint) begin select raise(abort,'reserved key'); end;
+create trigger payment_start before insert on payment when new.state<>'PLANNED' or new.bank_reference is not null
+ begin select raise(abort,'invalid plan'); end;
+create table payment_observation(id integer primary key,attempt_id text not null references payment_attempt,
+ source text not null check(source in ('submit','lookup')),observed_at text not null,
+ outcome text not null,state text not null,provider_ref text,settled_at text,retry_at text) strict;
+create table dispatch_control(singleton integer primary key check(singleton=1),
+ ledger_id text not null, location text not null, paused integer not null default 0 check(paused in (0,1))) strict;
+create trigger payment_progress before update of state,bank_reference on payment
+when not ((old.state in ('PLANNED','RETRYABLE') and new.state in ('CANCELLED','DISPATCHING'))
+ or (old.state in ('DISPATCHING','UNKNOWN') and new.state in ('UNKNOWN','RETRYABLE','FAILED','PAID')))
+ or (new.state='PAID')<>(new.bank_reference is not null)
+begin select raise(abort,'invalid payment transition'); end;
+"""
+    + prohibit("dispatch_request", "update")
+    + prohibit("dispatch_request", "delete")
+    + prohibit("payment_observation", "update")
+    + prohibit("payment_observation", "delete")
+    + prohibit("dispatch_control", "update of ledger_id,location")
+    + prohibit("dispatch_control", "delete")
+)
+
+BANK = """
+create table ledger(ledger_id text primary key) strict;
+insert into ledger values(lower(hex(randomblob(16))));
+create table transfer(payment_id text primary key,payload text not null,unique(payment_id,payload)) strict;
+create table journal(sequence integer primary key,payment_id text not null,payload text not null,
+ attempt integer not null check(attempt between 1 and 3),outcome text not null check(outcome in ('PAID','RETRYABLE','DECLINED','PENDING')),
+ provider_ref text not null unique, recorded_at text not null,
+ settled_at text generated always as (case when outcome='PAID' then recorded_at end) stored,
+ unique(payment_id,attempt),foreign key(payment_id,payload) references transfer(payment_id,payload)) strict;
+create unique index single_debit on journal(payment_id) where outcome='PAID';
+"""
+for table in ("ledger", "transfer", "journal"):
+    BANK += prohibit(table, "update") + prohibit(table, "delete")

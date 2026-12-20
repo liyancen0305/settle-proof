@@ -73,9 +73,8 @@ def untouched(a):
         == 0
     )
     with a.stores.connect("bank") as db:
-        assert not db.execute(
-            "select 1 from sqlite_master where type='table' and name not in ('workspace','migration')"
-        ).fetchone()
+        assert not db.execute("select 1 from transfer").fetchone()
+        assert not db.execute("select 1 from journal").fetchone()
 
 
 @pytest.mark.parametrize(

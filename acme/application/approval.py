@@ -49,6 +49,8 @@ class Decide(Command):
 class EditAmount(Command):
     kind: Literal["edit_amount"] = "edit_amount"
     amount_minor: int = Field(gt=0, lt=2**63)
+    source_invoice: Key | None = None
+    source_revision: int | None = Field(default=None, gt=0, lt=2**63)
     reason: str = Field(min_length=1, max_length=500, pattern=r"\S")
 
 
@@ -388,7 +390,7 @@ def transition(db, r, state, reason):
     workflow(db, r["invoice_id"], state)
 
 
-def apply(db, service, cmd, actor, now, revision):
+def apply(db, service, cmd, actor, now, revision, record):
     subject = (cmd.invoice_id, cmd.version)
     r = latest(db, subject)
     if isinstance(cmd, Authorize):
@@ -414,18 +416,46 @@ def apply(db, service, cmd, actor, now, revision):
     run = r["run_id"]
     if isinstance(cmd, Comment):
         return run, None
-    if r["state"] in ("REJECTED", "INVALIDATED"):
-        raise Stale
+    from acme.application import payment
+
     if isinstance(cmd, EditAmount):
-        if db.execute("select 1 from payment where invoice_id=?", (cmd.invoice_id,)).fetchone():
+        from acme.application import revision as revisions
+        from acme.application.service import freeze
+
+        if (cmd.source_invoice is None) != (
+            cmd.source_revision is None
+        ) or cmd.source_invoice == cmd.invoice_id:
             raise Stale
-        if r["state"] != "RETURNED":
+        previous = freeze(db, cmd.invoice_id)
+        if r["state"] == "REJECTED":
+            raise Stale
+        if problem := payment.supersede(db, cmd):
+            return run, problem
+        if r["state"] not in ("RETURNED", "INVALIDATED"):
             transition(db, r, "INVALIDATED", "MATERIAL_EDIT")
+        report = (
+            revisions.correction(db, service, cmd, actor, now, record)
+            if cmd.source_invoice
+            else None
+        )
+        record(
+            cmd.invoice_id,
+            cmd.version,
+            "revision.retired",
+            previous,
+            freeze(db, cmd.invoice_id),
+        )
         db.execute(
-            """insert into invoice_version select invoice_id,version+1,document_id,'DRAFT',
+            """insert into invoice_version select invoice_id,version+1,coalesce(?,document_id),'DRAFT',
         supplier_id,supplier,invoice_number,?,currency,issue_date,due_date,?,?,version
         from invoice_version where invoice_id=? and version=?""",
-            (cmd.amount_minor, actor, cmd.reason, *subject),
+            (
+                report.document_id if report else None,
+                cmd.amount_minor,
+                actor,
+                cmd.reason,
+                *subject,
+            ),
         )
         db.execute(
             """insert into line_item select invoice_id,version+1,ordinal,item,quantity,unit_price_minor
@@ -436,12 +466,22 @@ def apply(db, service, cmd, actor, now, revision):
             "update invoice set current_version=current_version+1,workflow='PENDING_VERIFICATION' where invoice_id=?",
             (cmd.invoice_id,),
         )
+        if report:
+            revisions.validate_successor(db, cmd, report, now)
+            return None, None
         db.execute(
             """insert into finding(finding_id,invoice_id,version,code,severity,blocking)
         values(?,?,?,'EDIT_REVALIDATION_REQUIRED','HIGH',1)""",
             (opaque(), cmd.invoice_id, cmd.version + 1),
         )
         return None, None
+    p = payment.current(db, subject)
+    if (
+        r["state"] in ("REJECTED", "INVALIDATED")
+        or p
+        and p["state"] in (*payment.OUTSTANDING, "PAID", "FAILED", "CANCELLED")
+    ):
+        raise Stale
     if r["round_id"] != cmd.round_id or r["state"] == "RETURNED":
         raise Stale
     waiting = r["state"] in ("WAIT_AP", "WAIT_VP")

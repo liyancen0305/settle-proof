@@ -19,7 +19,7 @@ def recheck(db, reg):
         return False
     peers = db.execute(
         """select report from validation_pass p join invoice i using(invoice_id)
-        where invoice_id<>? and current_version=version and p.rowid=(select max(rowid)
+        where invoice_id<>? and workflow<>'SUPERSEDED' and current_version=version and p.rowid=(select max(rowid)
         from validation_pass where invoice_id=i.invoice_id and version=i.current_version)""",
         (reg.ctx.invoice_id,),
     )

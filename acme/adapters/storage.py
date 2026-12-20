@@ -11,8 +11,10 @@ from acme.adapters.schema import (
     AGENTS,
     APP,
     APPROVAL,
+    BANK,
     INTAKE,
     INVENTORY,
+    PAYMENTS,
     USAGE,
     VALIDATION,
     prohibit,
@@ -35,8 +37,8 @@ create table workspace(workspace_id text primary key,store text not null,mode te
     + prohibit("workspace", "delete")
 )
 MIGRATIONS = {
-    "app": (BASE, APP, INTAKE, VALIDATION, AGENTS, USAGE, APPROVAL),
-    "bank": (BASE,),
+    "app": (BASE, APP, INTAKE, VALIDATION, AGENTS, USAGE, APPROVAL, PAYMENTS),
+    "bank": (BASE, BANK),
     "inventory": (BASE, INVENTORY),
 }
 
@@ -119,6 +121,14 @@ class Stores:
             db.execute("begin immediate")
             yield db
 
+    def location(self):
+        from hashlib import sha256
+
+        paths = [self.root / name for name in ("app.db", "bank.db")]
+        return sha256(
+            str([(str(p), p.stat().st_dev, p.stat().st_ino) for p in paths]).encode()
+        ).hexdigest()
+
     def migrate(self, settings):
         identity = None
         with self.lock():
@@ -178,6 +188,19 @@ class Stores:
                                 seed(db, settings.policy)
                             db.execute("insert into migration values(?)", (version,))
                             db.execute(f"pragma user_version={version}")
+            if len(MIGRATIONS["app"]) >= 8:
+                with self.connect("bank") as bank, self.connect() as db:
+                    ledger = bank.execute("select ledger_id from ledger").fetchone()[0]
+                    binding = db.execute(
+                        "select ledger_id,location from dispatch_control"
+                    ).fetchone()
+                    if not binding:
+                        db.execute(
+                            "insert into dispatch_control values(1,?,?,0)",
+                            (ledger, self.location()),
+                        )
+                    elif tuple(binding) != (ledger, self.location()):
+                        raise ValueError("restored workspace requires reconciliation")
             if len(MIGRATIONS["app"]) >= 3:
                 from acme.adapters.uploads import reconcile
 

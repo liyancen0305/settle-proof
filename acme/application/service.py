@@ -164,6 +164,10 @@ def freeze(db, invoice_id):
     from acme.application.approval import summarize
 
     summarize(db, subject, facts)
+    if row["payment"] and db.execute("pragma user_version").fetchone()[0] >= 8:
+        from acme.application import payment
+
+        payment.summarize(db, subject, facts)
     ref = opaque()
     db.execute(
         "insert into snapshot values(?,?,?,?)",
@@ -183,6 +187,8 @@ def project(db, actor, now, ref, event):
         facts.pop("agent", None)
         facts.pop("security", None)
         facts.pop("approval", None)
+        for field in ("last_observation", "payment_id", "bank_reference"):
+            facts.pop(field, None)
     elif "validation_ref" in facts:
         from acme.application.validation import report
 
@@ -203,18 +209,32 @@ def compose(
     model: ModelPort | None = None,
     live_config=None,
     transport=None,
+    bank_wrapper=None,
+    owner=None,
 ):
     settings = settings or Settings()
     app = bootstrap(settings, clock)
-    return _compose(app, repository, handlers, model, live_config, transport)
+    return _compose(
+        app, repository, handlers, model, live_config, transport, bank_wrapper, owner
+    )
 
 
 def _compose(
-    app, repository=Stores, handlers=None, model=None, live_config=None, transport=None
+    app,
+    repository=Stores,
+    handlers=None,
+    model=None,
+    live_config=None,
+    transport=None,
+    bank_wrapper=None,
+    owner=None,
 ):
     settings = app.settings
     stores = repository(app.root)
     service = Service(app, stores, stores.migrate(settings), dict(handlers or {}))
+    from acme.application import payment
+
+    payment.install(service, bank_wrapper, owner)
     from acme.agents.offline import Offline
 
     if settings.mode == Mode.LIVE:
@@ -285,6 +305,18 @@ class Service:
             data = (
                 command.model_dump(mode="python") if isinstance(command, Command) else command
             )
+            from acme.application import payment
+
+            if type(data) is dict and data.get("kind") in payment.KINDS:
+                if not hasattr(self, "bank"):
+                    return error("DENIED", cid)
+                return payment.Operation(
+                    self,
+                    actor,
+                    payment.Transfer.model_validate(data),
+                    Request(command_id=command_id, expected_revision=expected_revision),
+                    cid,
+                ).run()
             built_in = type(data) is dict and data.get("kind") in approval.MODELS
             if built_in and self.app.settings.mode in (Mode.OFFLINE, Mode.LIVE):
                 cmd = approval.MODELS[data["kind"]].model_validate(data)
@@ -353,16 +385,46 @@ class Service:
                     raise Stale
                 run_id = None
                 action, reason = cmd.kind, cmd.reason
+
+                def record_revision(invoice, version, action, prior_ref, new_ref):
+                    db.execute(
+                        """insert into audit_event(recorded_at,entity,subject,invoice_id,version,actor_kind,actor_id,
+                    action,reason,correlation_id,command_id,policy,before_ref,after_ref,mode,provenance,sensitivity)
+                    values(?,'invoice',?,?,?,'Synthetic',?,?,?,?,?,?,?,?,?,'Synthetic','internal')""",
+                        (
+                            now,
+                            invoice,
+                            invoice,
+                            version,
+                            actor,
+                            action,
+                            cmd.reason,
+                            cid,
+                            command_id,
+                            self.app.settings.policy.revision,
+                            prior_ref,
+                            new_ref,
+                            self.app.settings.mode,
+                        ),
+                    )
+
                 if built_in:
                     run_id, invalidation = approval.apply(
-                        db, self, cmd, actor, now, expected_revision
+                        db, self, cmd, actor, now, expected_revision, record_revision
                     )
                     if invalidation:
-                        action, reason = "approval.invalidated", invalidation
+                        action, reason = (
+                            (
+                                "payment.investigation"
+                                if invalidation in ("PAID_REVISION", "UNRESOLVED_REVISION")
+                                else "approval.invalidated"
+                            ),
+                            invalidation,
+                        )
                     step = None
                 else:
                     step = handler.apply(db, cmd, actor)
-                if capability == "edit":
+                if capability == "edit" and action != "payment.investigation":
                     db.execute(
                         """insert into editor_exclusion select canonical_id,? from invoice where invoice_id=?
                       on conflict do nothing""",
