@@ -9,8 +9,10 @@ from pydantic import ValidationError
 
 from acme.adapters.storage import Stale, advance, opaque
 from acme.agents import contracts as c
+from acme.application import review
 from acme.application.agent_evidence import Registry
-from acme.application.intake import verify_original
+from acme.application.bootstrap import Profile
+from acme.application.intake import MissingSource, verify_original
 from acme.application.service import Command, Request, allowed, error, freeze, project
 from acme.domain.records import Checkpoint
 
@@ -34,7 +36,7 @@ def permitted(db, service, actor, cmd):
     )
 
 
-def current(db, service, cmd, revision):
+def current(db, service, cmd, revision, *, verify=True):
     row = db.execute(
         """select p.ref,d.digest,d.document_id from invoice i join invoice_version v using(invoice_id)
       join document d using(document_id) join validation_pass p using(invoice_id,version)
@@ -45,7 +47,8 @@ def current(db, service, cmd, revision):
     ).fetchone()
     if not row:
         raise Stale
-    verify_original(db, service.app.root, row["document_id"])
+    if verify:
+        verify_original(db, service.app.root, row["document_id"])
     return row
 
 
@@ -91,7 +94,7 @@ class Coordinator:
             if prior["fingerprint"] != self.fingerprint:
                 return error("CONFLICT", self.cid)
             return project(db, self.actor, now, prior["result_ref"], prior["event_id"])
-        row = current(db, self.service, self.cmd, self.revision)
+        row = current(db, self.service, self.cmd, self.revision, verify=False)
         existing = db.execute(
             "select run_id from agent_state where validation_ref=?", (row["ref"],)
         ).fetchone()
@@ -116,6 +119,9 @@ class Coordinator:
                     ).fetchone()[0]
                 )["inventory"]["ref"],
                 policy=self.policy.revision,
+                preliminary=getattr(self.service, "preliminary", {}).get(self.subject)
+                if self.service.app.settings.profile == Profile.SCENARIO
+                else None,
                 prompts={r: r + "-v1" for r in c.RESULTS},
             )
             db.execute("insert into run values(?,?,?,?,1,0)", (run, *self.subject, owner))
@@ -154,6 +160,13 @@ class Coordinator:
             (run, state["checkpoint"]),
         ).fetchone()
         self.tid = self.turn["turn_id"]
+        rebinding = reg.events and "correction" in reg.events[-1]
+        try:
+            verify_original(db, self.service.app.root, row["document_id"])
+        except (MissingSource, OSError):
+            if rebinding:
+                return self.finish(db, "Rebind", "REBIND_FAILED")
+            return self.finish(db, "Admission", "SOURCE_MISSING")
         if not existing:
             if "PROMPT_INJECTION" in reg.findings.values() or reg.screen(db):
                 return self.finish(db, "Admission", "PROMPT_INJECTION")
@@ -161,6 +174,13 @@ class Coordinator:
                 return self.finish(db, "Admission", reg.matches[0])
             if reg.report.inventory.outage:
                 return self.finish(db, "Admission", "INVENTORY_UNAVAILABLE")
+        if rebinding:
+            try:
+                previous = Registry(db, self.ctx, reg.number - 1)
+                rebound = review.rebind(db, reg, previous, reg.events[-1]["correction"])
+            except (KeyError, ValueError):
+                return self.finish(db, "Rebind", "REBIND_FAILED")
+            return self.finish(db, "Rebind", None, rebound=rebound)
         saved = db.execute(
             "select request from tool_reservation where turn_id=?", (self.tid,)
         ).fetchone()
@@ -208,11 +228,29 @@ class Coordinator:
             try:
                 result = c.parse(role, raw)
                 if not isinstance(result, c.ToolRequest):
-                    reason = self.reg.advice(db, result)
+                    extra = {}
+                    if result.security:
+                        reason = self.reg.advice(db, result)
+                    elif self.reg.dispute:
+                        reason, extra = review.correct(db, self.reg, result)
+                        role = "Correction"
+                        if not reason:
+                            Registry(db, self.ctx, self.reg.number + 1, admit=True)
+                    elif isinstance(result, c.ReviewResult):
+                        reason, extra = review.assess(
+                            db, self.reg, result, self.policy, self.tid, self.revision
+                        )
+                    else:
+                        reason = self.reg.advice(db, result)
+                        if isinstance(result, c.ApprovalProposal):
+                            extra["proposal"] = review.propose(self.reg, result, self.tid)
+                        if reason == "SOURCE_CONFLICT" or reason in self.reg.report.holds:
+                            extra["first_detector"] = "LocalValidation"
                     return self.finish(
                         db,
                         role,
                         reason,
+                        **extra,
                         advice=None if result.security else result.model_dump(),
                     )
                 self.reg.authorize(role, result)
@@ -253,12 +291,72 @@ class Coordinator:
         role = state["role"]
         roles = list(c.RESULTS)
         next_role = role
-        if not reason and stage in roles:
+        if stage == "Correction" and not reason:
+            next_role = "Approval"
+        elif not reason and stage == "Reviewer":
+            next_role = (
+                "Extraction" if details["dispute"]["field"] == "amount_minor" else "Approval"
+            )
+        elif not reason and stage in roles:
             next_role = roles[roles.index(role) + 1]
         used = state["used"] + int(count)
-        local = state["role_used"] + int(count) if role == next_role else 0
+        local = (
+            state["role_used"] + int(count)
+            if role == next_role and stage != "Correction"
+            else 0
+        )
         now = self.service._now()
+        reg = self.reg
+        proposals = reg.proposals + ([details["proposal"]] if "proposal" in details else [])
+        summary = {}
+        if proposals:
+            summary.update(initial=proposals[0], final=proposals[-1])
+            if reg.corrections and proposals[-1]["pass_number"] == reg.number:
+                summary["discrepancy"] = reg.corrections[-1] | dict(
+                    replacement_id=proposals[-1]["id"]
+                )
+        complete = "handoff" in details
         payload = dict(
+            **summary,
+            obsolete_proposal_ids=[
+                e["dispute"]["obsolete_id"] for e in reg.events if "dispute" in e
+            ]
+            + ([details["dispute"]["obsolete_id"]] if "dispute" in details else []),
+            simulated=True,
+            injected=isinstance(self.service.model, c.ScriptedModel)
+            or self.ctx.preliminary is not None,
+            payment_allowed=False,
+            review_complete=complete,
+            review_status="confirmed"
+            if complete
+            else "incomplete"
+            if role == "Reviewer" or reg.dispute or reg.corrections
+            else "not_reached",
+            resume_at=(
+                "Policy"
+                if complete
+                else "Extraction"
+                if stage in {"Admission", "Rebind"}
+                or reason in {"DUE_DATE_REQUIRED", "SOURCE_CONFLICT"}
+                else role
+            )
+            if reason
+            else None,
+            unresolved=[]
+            if complete
+            else list(
+                dict.fromkeys(
+                    [
+                        *reg.report.holds,
+                        *(proposals[-1]["unresolved"] if proposals else []),
+                        *([reason] if reason else []),
+                    ]
+                )
+            ),
+            corrections=len(reg.corrections) + int("correction" in details),
+            schema_repairs=sum(e["stage"] == "Repair" for e in reg.events)
+            + int(stage == "Repair"),
+            transport_retries=0,
             turn_id=self.tid,
             role=role,
             stage=stage,
@@ -266,7 +364,15 @@ class Coordinator:
             reason=reason,
             owner=(
                 "IT"
-                if reason in {"MODEL_FAILURE", "MODEL_UNAVAILABLE", "INVENTORY_UNAVAILABLE"}
+                if reason
+                in {
+                    "MODEL_FAILURE",
+                    "MODEL_UNAVAILABLE",
+                    "INVENTORY_UNAVAILABLE",
+                    "INVALID_RESPONSE",
+                    "REBIND_FAILED",
+                    "SOURCE_MISSING",
+                }
                 else "AP"
             )
             if reason
@@ -294,8 +400,16 @@ class Coordinator:
         )
         advance(db, step, payload)
         db.execute(
-            "update agent_state set role=?,used=?,role_used=?,repair=?,reason=? where run_id=?",
-            (next_role, used, local, stage == "Repair", reason, run),
+            "update agent_state set role=?,used=?,role_used=?,repair=?,reason=?,pass_number=? where run_id=?",
+            (
+                next_role,
+                used,
+                local,
+                stage == "Repair",
+                reason,
+                reg.number + int("correction" in details),
+                run,
+            ),
         )
         workflow = {"Extraction": "EXTRACTING", "Validation": "VALIDATING"}.get(
             next_role, "REVIEWING"

@@ -52,6 +52,17 @@ def parse_args(argv=None):
 
 def main(argv=None):
     args, settings = parse_args(argv)
+    if args.scenario == "correction":
+        from acme.evaluation.correction import demonstration
+
+        try:
+            for event in demonstration(settings.workspace):
+                print(json.dumps(event))
+                if event["event"] == "result":
+                    return 3 if event["owner"] == "IT" else 0
+        except (ValueError, OSError, sqlite3.Error):
+            print("Correction scenario unavailable.", file=sys.stderr)
+        return 3
     if args.invoice_path and settings.mode == Mode.OFFLINE:
         from acme.application.intake import ItemResult, Upload
         from acme.application.service import compose

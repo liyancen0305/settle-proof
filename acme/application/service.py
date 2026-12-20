@@ -194,9 +194,16 @@ def compose(
 ):
     settings = settings or Settings()
     app = bootstrap(settings, clock)
+    return _compose(app, repository, handlers, model)
+
+
+def _compose(app, repository=Stores, handlers=None, model=None):
+    settings = app.settings
     stores = repository(app.root)
     service = Service(app, stores, stores.migrate(settings), dict(handlers or {}))
-    service.model = model
+    from acme.agents.offline import Offline
+
+    service.model = Offline() if model is None and settings.mode == Mode.OFFLINE else model
     return service
 
 

@@ -37,6 +37,8 @@ class RunContext(Subject):
     arm: str = "four-role"
     role_limit: int = 4
     run_limit: int = 16
+    correction_limit: int = 2
+    preliminary: int | None = None
 
 
 class Signal(Record):

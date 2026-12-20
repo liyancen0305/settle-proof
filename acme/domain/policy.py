@@ -15,3 +15,10 @@ class DemoPolicy:
         if cents <= self.l1_ceiling:
             return "L1"
         return "L2" if cents <= self.l2_ceiling else "L3"
+
+
+def minimum_tier(
+    policy: DemoPolicy, amount_minor: int, *, edited=False, exception=False
+) -> int:
+    """Read-only recommendation floor. Callers must still check eligibility."""
+    return max(int(policy.amount_floor(amount_minor)[1]), 2 if edited or exception else 1)

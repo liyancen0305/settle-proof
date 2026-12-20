@@ -32,6 +32,7 @@ class ItemResult(Record):
     batch_id: str
     ordinal: int
     intake_outcome: Literal["ACCEPTED", "FAILED", "RECEIVED", "LINKED"]
+    review_status: Literal["not_reached"] = "not_reached"
     classification: Literal[
         "INVALID_FILE", "NOT_AN_INVOICE", "NEEDS_MANUAL_REVIEW", "INVOICE", "UNASSESSED"
     ]

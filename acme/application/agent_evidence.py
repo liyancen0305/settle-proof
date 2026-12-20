@@ -117,6 +117,36 @@ class Registry:
                 (ctx.run_id, number),
             )
         ]
+        self.blockers = [
+            r[0]
+            for r in db.execute(
+                "select finding_id from finding where invoice_id=? and version=? and active=1 and blocking=1",
+                self.subject,
+            )
+        ]
+        self.events = [
+            json.loads(r[0])
+            for r in db.execute(
+                "select result from stage_result where run_id=? order by checkpoint",
+                (ctx.run_id,),
+            )
+        ]
+        self.proposals = [e["proposal"] for e in self.events if "proposal" in e]
+        self.corrections = [e["correction"] for e in self.events if "correction" in e]
+        self.dispute = next((e["dispute"] for e in self.history if "dispute" in e), None)
+        self.candidate = (
+            ctx.preliminary
+            if number == 1 and ctx.preliminary is not None
+            else self.report.verified.amount_minor
+        )
+        for e in self.history:
+            if rebound := e.get("rebound"):
+                self.calls[rebound["id"]] = dict(
+                    role="Reviewer",
+                    name="get_invoice_source",
+                    result=rebound["result"],
+                    parent=rebound["source_read_id"],
+                )
         self.history = [r for r in self.history if r.get("advice")]
 
     def packet(self, turn, policy):
@@ -136,14 +166,34 @@ class Registry:
                 matches=self.matches,
                 history=self.history,
             )
+        if role in {"Approval", "Reviewer"}:
+            data.update(
+                candidate=self.candidate,
+                inventory=self.report.inventory.model_dump(),
+                verification={"open": self.blockers},
+            )
+            if role == "Reviewer":
+                data.update(proposal=self.proposals[-1])
+        if self.dispute:
+            key = self.resolve(self.dispute["source_read_id"])
+            data = dict(
+                fields={"total": {key: self.fields["total"][key]}},
+                sources={key: self.sources[key].raw},
+                locators={key: data["locators"][key]},
+                reads={},
+                candidate=self.report.verified.amount_minor,
+                contested=self.dispute["field"],
+            )
         return c.Turn(
-            context=self.ctx,
+            context=self.ctx.model_copy(update={"preliminary": None}),
             expected_revision=self.ctx.row_version + turn["checkpoint"],
             turn_id=turn["turn_id"],
             role=role,
             pass_number=self.number,
             repair=bool(turn["repair"]),
-            tools=c.advertise(role),
+            tools={"get_invoice_source": c.Region.model_json_schema()}
+            if self.dispute
+            else c.advertise(role),
             untrusted=data,
             policy=c.Policy(**asdict(policy)) if role in {"Approval", "Reviewer"} else None,
         ).model_copy(deep=True)
@@ -316,29 +366,15 @@ class Registry:
             if result.rules != [self.ctx.policy] or not supported:
                 raise ValueError
             return None
-        if result.proposal_id != self.history[-1]["turn_id"] or result.rule != self.ctx.policy:
-            raise ValueError
-        if result.disposition == "challenge" and result.contested not in {
-            *self.fields,
-            "amount_minor",
-            self.ctx.policy,
-            *self.findings,
-        }:
-            raise ValueError
-        if result.disposition == "confirm" and (
-            not supported
-            or not any(
-                self.calls.get(ref, {}).get("role") == "Reviewer" and self.resolve(ref) in total
-                for ref in result.evidence
-            )
-        ):
-            raise ValueError
-        return (
-            "REVIEW_PENDING_POLICY" if result.disposition == "confirm" else "REVIEW_INCOMPLETE"
-        )
+        raise ValueError
 
     def authorize(self, role, request):
         args = request.arguments
+        if self.dispute and (
+            not isinstance(args, c.Region)
+            or args.locator_id != self.resolve(self.dispute["source_read_id"])
+        ):
+            raise c.Denied
         if role not in c.REGISTRY[request.name][2]:
             raise c.Denied
         if isinstance(args, c.Region) and args.locator_id not in self.sources:
