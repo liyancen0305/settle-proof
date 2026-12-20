@@ -48,3 +48,5 @@ Synthetic illustration. No portal or messaging is enabled.
 | Invoice | Amount | Received date | Payment status | Expected date | Next action | Last update |
 |---|---|---|---|---|---|---|
 | SAMPLE-42 | USD 500 | 2026-01-05 | Awaiting information | Unconfirmed | Please confirm the due date | 2026-01-06 |
+
+For a decision walkthrough, compare [the scheduled and paid snapshots](gallery/index.md#extended). The [release review](final-review.md) explains how to verify the debit independently and which cases count toward the comparison.

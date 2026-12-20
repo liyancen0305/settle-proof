@@ -4,12 +4,13 @@
 {% if parent %}<input type="hidden" name="parent" value="{{ parent }}">{% endif %}
 <div id="drop">
 <h2>{{ 'Upload replacement' if parent else 'Upload invoices' }}</h2>
-<p>Drop {{ 'one file' if parent else 'files' }} here or use the picker. PDF, TXT, CSV and JSON · 10 MiB per file · 30 pages per PDF · 50 files · 50 MiB combined</p>
+<p>Drop {{ 'one file' if parent else 'files' }} here or use the picker. PDF, TXT, CSV and JSON · 10 MiB per file · 30 pages per PDF{% if not parent %} · 50 files · 50 MiB combined{% endif %}</p>
 <label for="picker">Choose files</label>
 <input type="file" id="picker" name="files" accept=".pdf,.txt,.csv,.json" {% if not parent %}multiple{% endif %} required>
 <button type="button" id="choose" hidden>Choose files</button>
 <button type="button" id="clear" hidden>Clear</button>
 </div>
+<p>{% if parent %}Choose one corrected file. The original stays in item history.{% else %}Each file gets its own result. If one fails, open its item history and replace only that file.{% endif %}</p>
 <ol id="selection"></ol>
 <p id="totals" aria-live="polite"></p>
 <label>Original Email (optional HTTPS link)<input type="url" name="email" placeholder="https://" maxlength="2048" pattern="https://.+"></label>

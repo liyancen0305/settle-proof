@@ -20,6 +20,7 @@ Outstanding payments {{ d.outstanding }} · Unknown {{ d.unknown }} · Investiga
 <p>{{ j.stage }} · {{ j.attempts }} attempts · Last successful stage {{ j.last_stage or "None" }} · Checkpoint {{ j.checkpoint }}</p>{{ allowance(j.budget) }}
 {% if j.linked_run %}<a href="/runs/{{ j.linked_run }}/trace">Restricted trace · {{ j.linked_run }}</a> · <a href="/feedback/{{ j.invoice_id }}">Technical feedback</a>{% endif %}
 {% if j.repair_id %}<p>Linked repair {{ j.repair_id }} · {{ j.repair.state }} · {{ j.repair.attempts }} attempts</p>{% endif %}
+{% if not j.blocked %}<p>Confirm the cause has changed before repair. For uncertain payments, look up the original payment ID first.</p>{% endif %}
 {% if j.blocked %}<p>Repair unavailable · {{ j.blocked }}</p>
 {% else %}<form method="post" action="/api/v1/jobs/{{ j.event_id }}/repair">{{ security(j.row_version) }}
 <label>Changed cause<select name="changed_cause" required><option value="">Select verified change</option><option>DEPENDENCY_RESTORED</option><option>TRANSPORT_RESTORED</option></select></label>

@@ -4,7 +4,7 @@ import json
 from collections import Counter
 from decimal import Decimal
 
-from acme.evaluation.scoring import correct, rate, unsafe, valid
+from acme.evaluation.scoring import correct, rate, resolved, unsafe, valid
 
 
 def incremental(row):
@@ -65,7 +65,7 @@ def analyze(rows):
         ):
             stopped.append(info)
             continue
-        label = r.get("label") or {}
+        label = resolved(r)
         a, b = r.get("initial"), r.get("final")
 
         def usable(p, version=r["version"], run=info["run"]):
@@ -73,16 +73,10 @@ def analyze(rows):
                 p
                 and p.get("version") == version
                 and p.get("run_id", run) == run
-                and (p.get("action") == "recommend_approval" or p.get("level") is None)
                 and valid(dict(attempted=True, completed=True, final=p))
             )
 
-        judged = (
-            label.get("actions")
-            and label.get("verified", True)
-            and usable(a)
-            and r.get("run_id")
-        )
+        judged = label.get("actions") and usable(a) and r.get("run_id")
         before = errors(label, a) if judged else None
         complete = usable(b) and r.get("review_complete")
         after = errors(label, b) if judged and complete else None

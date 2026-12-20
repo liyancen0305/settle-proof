@@ -9,6 +9,9 @@
 <p>{{ o.business_number or 'Invoice' }} · {{ o.invoice_id }}</p>
 <p>Issued {{ o.issue_date or 'unknown' }} · Due {{ o.due_date or 'unknown' }} · Scheduled {{ p.target_date or '—' }}</p>
 <div class="states"><b>Approval Status · {{ a.state or 'Withheld' }}</b><b>Payment Status · {{ p.state }}</b></div>
+{% if p.state=="PAID" %}<p><strong>Simulated debit recorded</strong> · No real funds moved.</p>
+{% elif p.state=="PLANNED" and p.attempts==0 %}<p><strong>Scheduled · No debit attempted</strong> at this cutoff.</p>
+{% elif p.state in ("UNKNOWN","DISPATCHING") %}<p role="alert">Settlement unconfirmed. Check the bank journal before any retry.</p>{% endif %}
 {% if o.reason_codes %}<p class="finding">{{ o.reason_codes|join(' · ') }} · {{ o.owner or '—' }} · {{ o.next_action }}</p>{% endif %}</article>
 {% macro field(row) %}
 <p class="reading"><span><b>{{ row.name }}</b> · Original {{ row.value }}

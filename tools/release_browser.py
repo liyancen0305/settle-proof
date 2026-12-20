@@ -96,9 +96,13 @@ def approve(page, url, actor):
 
 def check_layout(page, observations):
     """Record dimensions only. Page text and source values stay private."""
+    # A visible form can still have browser defaults while its stylesheet is in flight.
+    page.wait_for_load_state("load")
     result = page.evaluate("""() => {
       const main = document.querySelector('main');
       const issues = [];
+      const css = document.querySelector('link[rel="stylesheet"][href="/static/workspace.css"]');
+      if (!css?.sheet?.cssRules.length || css.sheet.disabled) issues.push("stylesheet");
       if (document.documentElement.scrollWidth > innerWidth) issues.push('overflow');
       if (main.innerText.trim().length <= 40) issues.push('empty');
       if (![...document.images].every(i => i.naturalWidth > 0)) issues.push('image');

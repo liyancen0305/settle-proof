@@ -2,9 +2,9 @@
 
 [Open the $1,500 → $15,000 Decision Receipt][missing-zero] · [Browse the gallery](docs/gallery/index.md)
 
-Acme Payables makes a disputed decision inspectable. Find the source read under **AI Review & Self-Correction**, then check **Approval & Authorization** and the zero attempts on the future plan. All transfers are simulated.
+**Acme Payables · Offline demo.** At event 15, AP and VP have approved the corrected amount. No debit has been attempted. At event 17, the simulated bank has settled the same transfer once. No real funds move.
 
-[Executive brief](docs/client-brief.md) · [Evaluation](docs/evaluation.md) · [IT runbook](docs/it-runbook.md) · [Walkthrough plan](docs/video-plan.md) · [Quick start](#quick-start)
+[Final review](docs/final-review.md) · [Executive brief](docs/client-brief.md) · [Evaluation](docs/evaluation.md) · [IT runbook](docs/it-runbook.md) · [Walkthrough plan](docs/video-plan.md) · [Quick start](#quick-start)
 
 **Synthetic fault, Offline.** The draft suggested AP review. The verified amount required AP and VP. Compare the scheduled receipt with the settled one in the [Extended table](#extended).
 
@@ -41,7 +41,7 @@ The importer requires an empty or identical destination under `data/invoices/` a
 .venv/bin/python main.py --help
 ```
 
-After the quick start, run `.venv/bin/python tools/check.py --through 24` for full verification. The gate runs Ruff and pytest with socket denial and deadlines. The intentional blocked socket produces a warning. Add `--junit PATH` for a persistent XML report at a fresh path. Prefer an external directory or `.acme-local/` for local runs.
+After the quick start, run `.venv/bin/python tools/check.py --through 25` for full verification. The gate runs Ruff and pytest with socket denial and deadlines. The intentional blocked socket produces a warning. Add `--junit PATH` for a persistent XML report at a fresh path. Prefer an external directory or `.acme-local/` for local runs.
 
 ## Quick start
 
@@ -266,4 +266,4 @@ See the [acceptance map](docs/acceptance.md) for all design priorities and execu
 python3 tools/rehearse.py --wheelhouse "$PWD/.acme-wheels" --source "$INVOICE_DIRECTORY" --output "$PWD/.acme-local/release-checks/first"
 ```
 
-The tool copies the candidate, installs locked wheels, verifies the import and runs the CLI, gallery comparison, loopback browser journey and frozen experiment. Inspect `rehearsal.json`, `inventory.json` and the private synthetic screenshots under the output. Require eleven passes, zero provider calls and three common trials for this fingerprint. Inspect both screen sizes manually before sharing anything. A nonzero exit blocks acceptance. Run `.venv/bin/python tools/check.py --through 24` separately in the prepared checkout.
+The tool copies the candidate, installs locked wheels, verifies the import and runs the CLI, gallery comparison, loopback browser journey and frozen experiment. Inspect `rehearsal.json`, `inventory.json` and the private synthetic screenshots under the output. Require eleven passes, zero provider calls and three common trials for this fingerprint. Inspect both screen sizes manually before sharing anything. A nonzero exit blocks acceptance. Run `.venv/bin/python tools/check.py --through 25` separately in the prepared checkout.

@@ -9,7 +9,7 @@
 <div class="figures">
 {% for label,k in [('Scheduled','scheduled'),('Settled portion','settled'),('Due and unscheduled','due_unscheduled'),('Overdue unpaid','overdue'),('Blocked exposure','blocked')] %}<article><a href="{{ request.url.include_query_params(bucket=k,cursor=0,cutoff=brief.cutoff,as_of=brief.report_at) }}">{{ label }}</a><h3>{{ money(t[k]) }}</h3></article>{% endfor %}
 <article><a href="{{ request.url.include_query_params(bucket='pending_l3',cursor=0,cutoff=brief.cutoff,as_of=brief.report_at) }}">Pending L3</a><h3>{{ brief.pending_l3 }}</h3></article></div>
-<p>Categories overlap. Known amounts only. {{ brief.counts.get('missing_amount',0) }} amounts missing · {{ brief.counts.get('unknown_payment',0) }} awaiting confirmation · {{ brief.counts.get('missing_due',0) }} missing due dates.</p>
+<p>Categories overlap. Scheduled includes the settled portion. Count it once. Known amounts only. {{ brief.counts.get('missing_amount',0) }} amounts missing · {{ brief.counts.get('unknown_payment',0) }} awaiting confirmation · {{ brief.counts.get('missing_due',0) }} missing due dates.</p>
 <h2>Outlook from cutoff</h2>
 {% for n in ['7','30'] %}<article>{{ n }} days · <a href="{{ request.url.include_query_params(bucket='due_'+n,cursor=0,cutoff=brief.cutoff,as_of=brief.report_at) }}">By due date</a> <b>{{ money(t['due_'+n]) }}</b> · <a href="{{ request.url.include_query_params(bucket='plan_'+n,cursor=0,cutoff=brief.cutoff,as_of=brief.report_at) }}">By plan date</a> <b>{{ money(t['plan_'+n]) }}</b></article>{% endfor %}
 <p>The 30 days include the first 7. Disputed open obligations are excluded.</p>

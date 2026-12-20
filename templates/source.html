@@ -4,7 +4,7 @@
 <a class="back" href="#fields-{{ view.f.invoice_id }}">Return to fields</a>
 <div class="imagePane" hidden><button type="button" class="zoom">Zoom</button><button type="button" class="rotate">Rotate</button>
 <div class="paper"><canvas aria-label="Original PDF page"></canvas></div></div>
-<p class="location">Select a field to locate the original.</p>
+<p class="location">Choose a field to highlight its source. Use Return to fields to continue review.</p>
 {% for row in view.rows|unique(attribute="index") %}<div class="fragment" data-index="{{ row.index }}">{{ row.raw }}</div>{% else %}Source unavailable{% endfor %}
 </article>
 <article id="fields-{{ view.f.invoice_id }}" tabindex="-1"><h2>Fields and evidence</h2>

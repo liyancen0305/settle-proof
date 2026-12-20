@@ -2,7 +2,7 @@
 
 Run from the repository root after [offline setup](../README.md#offline-setup). The [gate](../tools/check.py) runs all numbered modules. For an individual node use `.venv/bin/python -m pytest -q --disable-socket tests/stages/MODULE.py::FUNCTION` with the linked module and function. The first table also gives a selector for the whole scenario across stages. Append that selector to `.venv/bin/python -m pytest -q --disable-socket tests/stages`. Include the [rehearsal](../README.md#release-rehearsal) for clean installation and browser acceptance.
 
-Assertions describe local evidence. The [stage record](progress/S24.md) distinguishes inner execution from host-only checks. Browser observations require the outer gate and private screenshots. Prior host evidence covers S01–S23. Neither a passing unit test nor an Offline trial establishes Live performance, pilot readiness, real bank safety or client savings.
+Assertions describe local evidence. The [final review](final-review.md) covers the S25 candidate. The [S24 stage record](progress/S24.md) distinguishes inner execution from host-only checks. Browser observations require the outer gate and private screenshots. Prior host evidence covers S01–S23. Neither a passing unit test nor an Offline trial establishes Live performance, pilot readiness, real bank safety or client savings.
 
 ## Safety scenarios
 

@@ -245,20 +245,22 @@ class Stores:
                             or db.execute("pragma user_version").fetchone()[0] != len(history)
                         ):
                             raise ValueError("unsupported schema")
-                    if history:
-                        row = db.execute("select * from workspace").fetchone()
-                        if (
-                            not row
-                            or row["mode"] != settings.mode
-                            or row["store"] != name
-                            or identity
-                            and identity != row["workspace_id"]
+                        if history:
+                            row = db.execute("select * from workspace").fetchone()
+                            if (
+                                not row
+                                or row["mode"] != settings.mode
+                                or row["store"] != name
+                                or identity
+                                and identity != row["workspace_id"]
+                            ):
+                                raise ValueError("workspace mismatch")
+                            identity = row["workspace_id"]
+                        # Commit the complete pending sequence per store. A failed
+                        # backfill must leave the previous schema usable.
+                        for version, sql in enumerate(
+                            migrations[len(history) :], len(history) + 1
                         ):
-                            raise ValueError("workspace mismatch")
-                        identity = row["workspace_id"]
-                    for version, sql in enumerate(migrations[len(history) :], len(history) + 1):
-                        with db:
-                            db.execute("begin immediate")
                             script(db, sql)
                             if version == 1:
                                 identity = identity or opaque()

@@ -63,6 +63,7 @@
 <div class="decision">{{ form(base~'/decisions',view.step~' decision') }}
 <input type="hidden" name="step" value="{{ view.step }}"><input type="hidden" name="round_id" value="{{ a.round_id }}">
 <input type="hidden" name="anchor" value="{{ (view.rows|selectattr('name','equalto','total')|first).id }}">
+<small>Approve &amp; Next applies only to this invoice.</small>
 <label>Decision reason<input name="reason" maxlength="500" aria-describedby="required"></label><span id="required" role="alert"></span>
 {% for v,label in [('approve','Approve'),('next','Approve & Next'),('return','Return'),('reject','Reject')] %}<button name="decision" value="{{ v }}">{{ label }}</button>{% endfor %}</form></div>
 {% endif %}

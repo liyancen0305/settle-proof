@@ -61,3 +61,7 @@ Reproduce the [disposable drill](../examples/recovery.md) with `python -m pytest
 ## Pause and resume
 
 As **it**, open **Settings → Emergency controls**, enter the incident reason and select **Pause automation**. Verify the effective revision. This cannot cancel an accepted transfer. After reconciling outstanding payments and correcting the cause, enter a reason and recovery evidence and select **Request resume**. In a separate session **it_peer** independently verifies the current revision, coverage and evidence, enters a reason and selects **Approve resume** or **Reject**. A new pause invalidates the request. Refresh and verify status and heartbeat. Reconcile any newer journal entries first. Existing invoice holds and final eligibility checks remain in force.
+
+## Upgrade checks
+
+Before accepting the local release, run the [complete gate and clean rehearsal](../README.md#release-rehearsal). Each store applies its pending schema versions together. On startup failure preserve all stores and originals, keep dispatch stopped and check the last backup and migration evidence. Never edit version markers to force a reopen. See the [release review](final-review.md) for the failed-upgrade test.

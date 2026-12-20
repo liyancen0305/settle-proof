@@ -281,3 +281,11 @@ F77 and F78 retain historical files for existing links. The marked README block 
 F75–F78 use a disposable interpreter with an allowlisted environment. Private output keeps relative file hashes, timing, synthetic identifiers, checks and screen captures. The attested input revision remains null. F71 requires a fresh generation with successful rows for all three arms and a nonempty verified intersection. The rehearsal compares aggregate counts with the S23 extract. See test_release_reports and test_release_inventory.
 
 F32 and F53 retain the original amount when a reviewer re-enters the verified source value. This exercises editor exclusion on a new version with valid evidence. A contradictory amount must remain held, as tested by test_f32_revision. The release browser checks both the absent approval control and direct denial before independent approval. F16 associates batch counts with the focused heading so keyboard users hear failed items immediately.
+
+## S25 release clarifications
+
+- F03 applies the ordered pending migrations inside one SQLite transaction per store under the existing workspace lock. A failed script rolls back the pending sequence in that file. The marker and identity checks still protect multi-file startup. No change to payment transaction boundaries or synchronous settings. See test_f03_atomic_upgrade and test_t06_migrations.
+- F56 shows a zero-attempt message only for a PLANNED snapshot with an explicit zero count. A withheld count cannot establish that claim. test_t12_correction_surfaces checks both milestones against the journal.
+- F71–F73 use the agent contract for the action and tier. Approval requires an integer from 1 through 3. Hold and rejection have no tier. An explicit unresolved label excludes truth-dependent scoring even when all arms agree. The frozen answer key supplies adjudicated labels without a verification flag. test_t22_invalid_pairs preserves attempted counts for the three invalid comparisons.
+
+F55 and F78 require the full browser load before measuring the blind form. Visibility alone cannot establish that local styling is ready. See test_f55_layout_after_load and test_release_browser_blind_phone. A missing or disabled stylesheet fails the check even if the content happens to fit.

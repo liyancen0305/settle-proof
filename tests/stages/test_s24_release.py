@@ -427,6 +427,11 @@ def test_release_browser_blind_phone(tmp_path):
         assert "15000.00" in page.locator("pre").inner_text()
         check_layout(page, observations)
         assert observations["layout"]["documentWidth"] == 390
+        page.evaluate("document.styleSheets[0].disabled = true")
+        with pytest.raises(ValueError):
+            check_layout(page, observations)
+        assert "stylesheet" in observations["layout"]["issues"]
+        page.evaluate("document.styleSheets[0].disabled = false")
         button = page.get_by_role("button", name="Submit and lock")
         button.focus()
         assert button.evaluate("e=>e===document.activeElement")
