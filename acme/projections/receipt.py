@@ -284,6 +284,7 @@ def build(db, service, actor, result, selection):
         provenance=dict(
             origin="Synthetic"
             if service.app.settings.profile == "scenario"
+            or getattr(service, "synthetic_profile", None)
             else "Case Provided",
             method="Measured",
             policy=approval.get("policy", event["policy"]),

@@ -3,6 +3,7 @@
 import argparse
 import fcntl
 import json
+import socket
 from datetime import date, timedelta
 from io import BytesIO
 from pathlib import Path
@@ -14,6 +15,7 @@ from acme.application.bootstrap import LOCAL, Settings
 from acme.application.intake import Upload
 from acme.application.service import compose
 from acme.application.synchronous import drain, receipt, require
+from acme.entrypoints.profiles import ANCHOR, DemoClock, configure, populate
 from acme.entrypoints.web import create_app
 
 CASES = (
@@ -23,12 +25,12 @@ CASES = (
 )
 
 
-def seed(root: Path):
+def seed(root: Path, profile="approval"):
     root = root.absolute()
     if ".." in root.parts or any(p.is_symlink() for p in (root, *root.parents)):
         raise ValueError("Use a direct, private demo directory")
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    marker = root / ".approval-demo-v1"
+    marker = root / (".approval-demo-v1" if profile == "approval" else f".{profile}-demo-v1")
     if marker.is_symlink() or (not marker.exists() and any(root.iterdir())):
         raise ValueError("Choose a new directory for this demo")
     with marker.open("a+") as lock:
@@ -36,10 +38,26 @@ def seed(root: Path):
         lock.seek(0)
         start = lock.read().strip()
         if not start:
-            start = date.today().isoformat()
+            start = ANCHOR.date().isoformat()
             lock.write(start)
             lock.flush()
-        service = compose(Settings(workspace=root / "workspace"))
+        modern = start == ANCHOR.date().isoformat()
+        clock = DemoClock() if modern else None
+        service = compose(
+            Settings(workspace=root / "workspace", business_calendar=modern), clock
+        )
+        service.synthetic_profile = profile
+        if modern:
+            if not (root / ".initialized").exists():
+                if profile == "history":
+                    clock.set(ANCHOR - timedelta(days=90))
+                configure(service)
+                clock.set(ANCHOR)
+                (root / ".initialized").touch()
+            if profile != "approval":
+                populate(service, profile, root)
+                clock.run()
+                return service
         for offset, (number, total, sku, qty) in enumerate(CASES):
             done = root / (number + ".ready")
             if done.exists():
@@ -50,7 +68,7 @@ def seed(root: Path):
                     ).fetchone():
                         raise ValueError("Inconsistent demo identity: " + number)
                 continue
-            due = date.fromisoformat(start) + timedelta(days=365 + offset)
+            due = date.fromisoformat(start) + timedelta(days=(3 if modern else 365) + offset)
             bill = dict(
                 invoice_number=number,
                 vendor="Widgets Inc.",
@@ -100,26 +118,39 @@ def seed(root: Path):
             temp = done.with_suffix(".tmp")
             temp.write_text(i)
             temp.replace(done)
+        if modern:
+            clock.run()
         return service
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--directory", type=Path, default=LOCAL / "approval-demo")
-    parser.add_argument("--port", type=int, default=8325)
+    parser.add_argument("--directory", type=Path)
+    parser.add_argument(
+        "--profile", choices=["approval", "payments", "history"], default="approval"
+    )
+    parser.add_argument("--port", type=int)
     args = parser.parse_args()
-    service = seed(args.directory)
-    print(
-        f"Offline synthetic approval demo http://127.0.0.1:{args.port}/ · AP: approver · VP: vp · simulated payments",
-        flush=True,
-    )
-    uvicorn.run(
-        create_app(service, approval_demo=True),
-        host="127.0.0.1",
-        port=args.port,
-        proxy_headers=False,
-        access_log=False,
-    )
+    port = args.port or {"approval": 8330, "payments": 8331, "history": 8332}[args.profile]
+    root = args.directory or LOCAL / ("review-" + args.profile)
+    with socket.socket() as sock:
+        try:
+            sock.bind(("127.0.0.1", port))
+        except OSError:
+            sock.bind(("127.0.0.1", 0))
+        service = seed(root, args.profile)
+        print(
+            f"Offline synthetic {args.profile} demo http://127.0.0.1:{sock.getsockname()[1]}/ · AP: approver · VP: vp · simulated payments",
+            flush=True,
+        )
+        uvicorn.Server(
+            uvicorn.Config(
+                create_app(service, approval_demo=True),
+                proxy_headers=False,
+                access_log=False,
+                ws="none",
+            )
+        ).run(sockets=[sock])
 
 
 if __name__ == "__main__":

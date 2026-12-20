@@ -307,6 +307,12 @@ def report(s, actor, scope, filters, cid):
         if not scopes:
             return error("DENIED", cid)
         if filters["kind"] == "scenario":
+            if (
+                role != "CFO"
+                or "*" not in scopes
+                or not allowed(db, actor, "finance", "*", now)
+            ):
+                return error("DENIED", cid)
             if set(filters) != {"kind", "inputs"}:
                 raise ValueError
             return Scenario.model_validate(filters["inputs"]).preview()

@@ -1,4 +1,20 @@
-# What Makes This Solution Different
+# SettleProof
+
+**AI-Powered Invoice Processing with Verifiable Decisions and Financial Controls**
+
+Designed for Acme’s Accounts Payable Operations.
+
+## Reviewer Quick Start
+
+On Linux or macOS with Python 3.11+, venv, pip and internet for first installation, run `./start.sh` from this checkout. Follow the printed loopback address (normally 127.0.0.1 port 8330). No bank credentials, browser automation, official cases or model key are needed. Initial history preparation can take several minutes.
+
+- `./start.sh` opens synthetic approvals. Choose **approver → Switch user → Review & Approve → Decision Receipt**. Compare the [sample corrected receipt][missing-zero] with the source. The Independent AI Reviewer checks recommendations. Human sampling can add AP review. Authorization and simulated bank settlement are separate.
+- `./start.sh --profile payments` opens four payment states and an exhausted job on port 8331. A restart can reconcile an unconfirmed transfer by original ID.
+- `./start.sh --profile history` opens a synthetic 90-day reporting workspace on port 8332. Select **cfo**, **auditor**, **it**, **manager** or **vp** in Demo user.
+
+The three workspaces are separate under `.acme-local/review-<profile>`. Their demo clock starts on December 21, 2026 in Chicago. Stop with Ctrl+C, reuse the same profile to retain decisions, or add `--directory .acme-local/another-review` for a fresh exercise. A busy port selects another loopback port. Full verification below uses separate offline inputs and browser tools.
+
+## What Makes This Solution Different
 
 [Open the $1,500 → $15,000 Decision Receipt][missing-zero] · [Browse the gallery](docs/gallery/index.md)
 
@@ -82,7 +98,7 @@ After Offline setup, run this command from the checkout.
 .venv/bin/python -m acme.entrypoints.approval_demo
 ```
 
-Open the printed loopback URL (127.0.0.1 on port 8325). This separate Acme workspace uses synthetic invoices, offline critique and simulated payments. No upload is needed. Under **Demo user** select the account below and click **Switch user**. On a phone, open **Menu** first. Click **Ready for my approval** to filter the work list, then **Review & Approve** on the relevant row. Opening the panel never submits a decision.
+Open the printed loopback URL (127.0.0.1 on port 8330). This separate Acme workspace uses synthetic invoices, offline critique and simulated payments. No upload is needed. Under **Demo user** select the account below and click **Switch user**. On a phone, open **Menu** first. Click **Ready for my approval** to filter the work list, then **Review & Approve** on the relevant row. Opening the panel never submits a decision.
 
 1. **approver · AP** starts with two decisions. Open **DEMO-AP-2500** ($2,500). Check the source under **Fields and evidence**. **Approve & Next** in **Ready for your approval** records only the current AP decision. No VP step is required. The next case is still waiting.
 2. **vp · VP** starts with one decision. Open **DEMO-VP-15000** ($15,000). Check the prior synthetic AP approval by **approver** and choose **Approve & Next**. The second decision completes the route.
@@ -90,7 +106,7 @@ Open the printed loopback URL (127.0.0.1 on port 8325). This separate Acme works
 
 **editor · AP** can expand **Upload invoices** on Home. **Needs verification** opens held work. Use **Verify supplier** or **View findings** to inspect a hold. AP must resolve it before approval. **manager · AP Manager** can manage work but has no default AP approval grant. After a correction, a different eligible reviewer must act.
 
-Stop the foreground server with Ctrl+C. Rerun the same command to retain decisions, assignments and evidence in `.acme-local/approval-demo`. For another independent walkthrough, append `--directory .acme-local/approval-demo-2 --port 8326` with a new empty directory and free port. Never delete an existing workspace to restart.
+Stop the foreground server with Ctrl+C. Rerun the same command to retain decisions, assignments and evidence in `.acme-local/review-approval`. For another independent walkthrough, append `--directory .acme-local/approval-demo-2 --port 8326` with a new empty directory and free port. Never delete an existing workspace to restart.
 
 ## Loopback workspace
 

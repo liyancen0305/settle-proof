@@ -51,6 +51,8 @@ def install(app, service, describe, actors):
     @app.post("/api/v1/scenarios/preview")
     async def preview(request: Request):
         current = app.state.session(request)
+        if "Business Simulator" not in describe(current)["navigation"]:
+            raise Problem(403)
         if request.query_params:
             raise Problem(422)
         scenario, _, form = await mutation(request, current, Scenario, edit=False)
