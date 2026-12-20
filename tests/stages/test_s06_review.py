@@ -335,7 +335,8 @@ def test_t04_scenario_cli(tmp_path):
     assert last["event"] == "result" and last["review_complete"]
     assert last["initial"]["level"] == 2 and last["final"]["level"] == 3
     assert last["provider_calls"] == 0 and last["required_roles"] == ["AP", "VP"]
-    assert last["payment_status"] == "NOT_CREATED" and not last["payment_allowed"]
+    assert events[0]["payment_status"] == "NOT_CREATED" and not last["payment_allowed"]
+    assert last["payment_status"] == "PAID" and last["ledger_count"] == 1
     assert b"account_ref" not in process.stdout and b"Synthetic Supply" not in process.stdout
 
 

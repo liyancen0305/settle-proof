@@ -89,7 +89,7 @@ def test_t01_unsupported(tmp_path):
     result = command(tmp_path, PROJECT / "main.py", "--workspace=store", "--resume=i")
     assert result.returncode == 2
     event = json.loads(result.stdout)
-    assert event["code"] == "UNSUPPORTED_STAGE" and event["mode"] == "offline"
+    assert event["code"] == "MISSING" and event["mode"] == "offline"
     assert event["correlation_id"] and datetime.fromisoformat(event["timestamp"]).tzinfo == UTC
     assert not list(tmp_path.iterdir())
 

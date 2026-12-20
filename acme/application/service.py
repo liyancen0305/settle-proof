@@ -485,6 +485,12 @@ class Service:
                     return lookup(self, actor, scope, filters, cid)
                 except MissingSource:
                     return error("SOURCE_MISSING", cid)
+            selection = None
+            if isinstance(filters, dict) and filters.get("kind") == "receipt":
+                from acme.projections.receipt import Selection, build
+
+                selection = Selection.model_validate(filters)
+                filters = selection.model_dump(exclude={"kind", "run_id"})
             selected = Filters.model_validate(filters)
             Subject(invoice_id=scope, version=selected.version)
             with self.stores.connect() as db, db:
@@ -500,7 +506,10 @@ class Service:
                             selected.cutoff if selected.cutoff is not None else 2**63 - 1,
                         ),
                     ).fetchone()
-                    return project(db, actor, now, *event) if event else error("MISSING", cid)
+                    if not event:
+                        return error("MISSING", cid)
+                    result = project(db, actor, now, *event)
+                    return build(db, self, actor, result, selection) if selection else result
             with self.stores.write() as db:
                 return self._deny(db, actor, cid)
         except (TypeError, ValueError):

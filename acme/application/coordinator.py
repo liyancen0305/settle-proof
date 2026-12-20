@@ -7,7 +7,6 @@ from typing import Literal
 
 from pydantic import ValidationError
 
-from acme.adapters.grok import ConfigurationError, Grok
 from acme.adapters.storage import Stale, advance, opaque
 from acme.agents import contracts as c
 from acme.application import review
@@ -171,7 +170,11 @@ class Coordinator:
                 return self.finish(db, "Rebind", "REBIND_FAILED")
             return self.finish(db, "Admission", "SOURCE_MISSING")
         if not existing:
-            if "PROMPT_INJECTION" in reg.findings.values() or reg.screen(db):
+            miss = (
+                self.service.app.settings.profile == Profile.SCENARIO
+                and getattr(self.service, "miss_subject", None) == self.subject
+            )
+            if "PROMPT_INJECTION" in reg.findings.values() or (not miss and reg.screen(db)):
                 return self.finish(db, "Admission", "PROMPT_INJECTION")
             if reg.matches:
                 return self.finish(db, "Admission", reg.matches[0])
@@ -220,6 +223,8 @@ class Coordinator:
         try:
             model = self.service.model
             if self.ctx.mode == "live":
+                from acme.adapters.grok import ConfigurationError
+
                 model = model.bind(self)
             raw = model.turn(self.reg.packet(self.turn, self.policy))
         except Exception as exc:
@@ -232,7 +237,7 @@ class Coordinator:
                     db,
                     role,
                     "LIVE_CONFIGURATION"
-                    if isinstance(exc, ConfigurationError)
+                    if self.ctx.mode == "live" and isinstance(exc, ConfigurationError)
                     else "MODEL_FAILURE",
                 )
         with self.service.stores.write() as db:
@@ -349,8 +354,7 @@ class Coordinator:
             ]
             + ([details["dispute"]["obsolete_id"]] if "dispute" in details else []),
             simulated=self.ctx.mode == "offline",
-            transport_test=isinstance(self.service.model, Grok)
-            and self.service.model.transport is not None,
+            transport_test=self.ctx.mode == "live" and self.service.model.transport is not None,
             injected=isinstance(self.service.model, c.ScriptedModel)
             or self.ctx.preliminary is not None,
             payment_allowed=False,

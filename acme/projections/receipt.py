@@ -1,0 +1,288 @@
+"""Read-only, event-bound views. Never serialize the underlying workflow snapshot."""
+
+import json
+import re
+from decimal import Decimal
+from typing import Literal
+
+from acme.domain.records import Key, Record
+
+
+class Selection(Record):
+    kind: Literal["receipt"]
+    version: int
+    cutoff: int | None = None
+    run_id: Key | None = None
+
+
+class ReceiptSnapshot(Record):
+    receipt_id: str
+    workspace_id: str
+    cutoff: int
+    timestamp: str
+    mode: str
+    run_id: str | None
+    viewer: str
+    provenance: dict
+    overview: dict
+    source: dict
+    validation: dict
+    review: dict
+    approval: dict
+    payment: dict
+    processing: dict
+
+
+def pick(data, keys):
+    return {k: data[k] for k in keys.split() if k in data}
+
+
+STOCK = {"STOCK_SHORT", "STOCK_OK", "ITEM_MISSING", "ZERO_STOCK", "INVALID_QUANTITY"}
+
+
+def checks(facts):
+    for c in facts.get("validation", {}).get("checks", []):
+        row = pick(c, "code line severity blocking status cause source snapshot next_actor")
+        if c["code"] in STOCK:
+            item = c["item"] or ""
+            quantity = c["observed"]
+            row.update(
+                item=item if re.fullmatch(r"[A-Za-z]{1,40}", item) else None,
+                requested=quantity if re.fullmatch(r"-?[0-9]{1,19}", str(quantity)) else None,
+                available=c["expected"] if c["code"] != "INVALID_QUANTITY" else None,
+            )
+        yield row
+
+
+def next_step(payment, approval, holds, agent):
+    if payment in ("UNKNOWN", "DISPATCHING"):
+        return payment, "IT and AP", "Investigate settlement by lookup"
+    if approval == "REJECTED":
+        return approval, None, "Retain rejection"
+    if holds:
+        return (
+            "PENDING_VERIFICATION",
+            agent.get("owner") or "AP",
+            (
+                "Request warehouse verification"
+                if STOCK.intersection(holds)
+                else "Investigate recorded findings"
+            ),
+        )
+    if approval.startswith("WAIT_"):
+        return approval, approval[5:], "Await independent decision"
+    if payment != "NOT_CREATED":
+        return (
+            payment,
+            {"PLANNED": "AP", "FAILED": "AP", "RETRYABLE": "AP"}.get(payment),
+            {
+                "PLANNED": "Resume on target date",
+                "RETRYABLE": "Resume after backoff",
+                "FAILED": "Investigate failure",
+            }.get(payment, "Retain record"),
+        )
+    return approval, "AP", "Review authorization"
+
+
+def steps(db, agent):
+    if not agent:
+        return []
+    rows = db.execute(
+        """select checkpoint,pass_number,result from stage_result where run_id=? and checkpoint<=?
+    order by checkpoint""",
+        (agent["run_id"], agent["checkpoint"]),
+    )
+    result = []
+    for checkpoint, number, raw in rows:
+        stage = json.loads(raw)
+        row = pick(stage, "turn_id at stage role reason correction rebound")
+        for key in ("tool", "advice", "proposal"):
+            if isinstance(stage.get(key), dict):
+                row[key] = pick(
+                    stage[key],
+                    "id name kind status reference evidence reason_code disposition level amount_minor action read_id locator_id",
+                )
+        if "tool" in row:
+            timing = db.execute(
+                "select duration_ns from tool_call where turn_id=?", (row["turn_id"],)
+            ).fetchone()
+            row["tool"]["duration_ns"] = timing[0] if timing else None
+            row["tool"]["result"] = pick(
+                stage["tool"].get("result", {}), "snapshot locator_id amount_minor stock codes"
+            )
+        result.append(dict(checkpoint=checkpoint, pass_number=number, **row))
+    return result
+
+
+def build(db, service, actor, result, selection):
+    f = result.snapshot
+    event = db.execute(
+        "select * from audit_event where event_id=?", (result.event_id,)
+    ).fetchone()
+    visible = "document_id" in f
+    agent = f.get("agent", {})
+    run = agent.get("run_id") or (event["run_id"] if visible else None)
+    if selection.run_id and visible and selection.run_id != run:
+        raise ValueError
+    approval = f.get("approval", dict(state="NOT_STARTED", decisions=[]))
+    if service.app.settings.profile != "scenario":
+        for decision in approval["decisions"]:
+            decision["reason"] = "WITHHELD"
+            decision.pop("requested", None)
+        if approval.get("state") in ("RETURNED", "REJECTED"):
+            approval["reason"] = "WITHHELD"
+    pay = f["payment"]
+    holds = [
+        c if re.fullmatch(r"[A-Z_0-9]{1,96}", c or "") else "WITHHELD"
+        for c in f.get("holds", [])
+    ]
+    state = approval["state"]
+    disposition, owner, action = next_step(pay, state, holds, agent)
+    if state == "WAIT_AP":
+        holds.append("MISSING_AP_DECISION")
+    if state == "WAIT_VP":
+        holds.append("MISSING_VP_DECISION")
+    if state == "REJECTED":
+        holds.append("REJECTED")
+    if state == "NOT_STARTED" and not holds:
+        disposition = f["workflow"]
+    overview = pick(
+        f,
+        "invoice_id version row_version amount_minor currency due_date issue_date workflow state",
+    )
+    overview.update(
+        disposition=disposition,
+        owner=owner,
+        next_action=action,
+        reason_codes=holds,
+        allowed_actions=["resume"]
+        if visible
+        and actor == "editor"
+        and service.app.settings.profile == "demo"
+        and pay not in ("PAID", "FAILED", "CANCELLED")
+        and state != "REJECTED"
+        else [],
+    )
+    number = f.get("invoice_number") or ""
+    overview["business_number"] = (
+        number if re.fullmatch(r"(?:INV[- ]|SYN-)?[0-9]{1,12}", number) else None
+    )
+    source = pick(f, "document_id observations security")
+    if visible:
+        source["anchors"] = []
+        for row in db.execute(
+            """select observation_id,field_path,o.pass_number,proposed_id,accepted_id,locator
+            from field_observation o join evidence e on e.evidence_id=o.proposed_id
+            join json_each(?) j on j.value=o.observation_id order by j.key""",
+            (json.dumps(f["observations"]),),
+        ):
+            anchor = dict(row)
+            anchor["locator"] = json.loads(anchor["locator"])
+            source["anchors"].append(anchor)
+    review = pick(
+        agent,
+        "review_complete review_status reason corrections schema_repairs discrepancy not_reached transport_test payment_allowed",
+    )
+    review["steps"] = steps(db, agent)
+    if approval.get("round_id"):
+        review["not_reached"] = []
+    if not agent:
+        review["reason"] = "NO_COMPLETED_TURN"
+    for key in ("initial", "final"):
+        if agent.get(key):
+            review[key] = pick(
+                agent[key],
+                "id pass_number amount_minor currency injected actionable action level rules evidence",
+            )
+    review["critique"] = (
+        "NOT_REACHED"
+        if not agent or "Reviewer" in agent.get("not_reached", [])
+        else agent.get("review_status", "PENDING")
+    )
+    validation = dict(ref=f.get("validation_ref"), checks=list(checks(f)), holds=list(holds))
+    payment = dict(
+        state=pay,
+        simulated=True,
+        **pick(f, "payment_id attempts target_date last_observation payment_owner"),
+    )
+    if pay != "PAID" and payment.get("last_observation"):
+        payment["last_observation"].pop("provider_ref", None)
+    if pay == "PAID" and visible:
+        payment["bank_reference"] = f["bank_reference"]
+    usage = f.get("usage", {})
+    attempts = [a for a in usage.get("attempts", []) if a["run_id"] == run]
+    processing = dict(
+        provider_calls=len(attempts),
+        attempts=attempts,
+        provider_cost_usd=format(sum(Decimal(a["fee_usd"]) for a in attempts), "f")
+        if attempts and all(a["fee_usd"] is not None for a in attempts)
+        else None,
+        cost_reason="NOT_APPLICABLE"
+        if event["mode"] == "offline"
+        else (
+            "COST_UNKNOWN"
+            if not attempts or any(a["fee_usd"] is None for a in attempts)
+            else None
+        ),
+    )
+    if not visible:
+        overview["reason_codes"] = []
+        source = review = validation = approval = processing = {"status": "WITHHELD"}
+        overview.update(
+            disposition=f["workflow"], next_action="Request authorized review", owner=None
+        )
+    return ReceiptSnapshot(
+        receipt_id=result.ref,
+        workspace_id=service.workspace_id,
+        cutoff=result.event_id,
+        timestamp=event["recorded_at"],
+        mode=event["mode"],
+        viewer=actor,
+        run_id=run,
+        provenance=dict(
+            origin="Synthetic"
+            if service.app.settings.profile == "scenario"
+            else "Case Provided",
+            method="Measured",
+            policy=event["policy"],
+            policy_origin="Assumption",
+            actors="Synthetic",
+        ),
+        overview=overview,
+        source=source,
+        validation=validation,
+        review=review,
+        approval=approval,
+        payment=payment,
+        processing=processing,
+    )
+
+
+def admission(app, item):
+    return ReceiptSnapshot(
+        receipt_id=item.attempt_id,
+        workspace_id=app.workspace_id,
+        cutoff=item.event_id,
+        timestamp=item.timestamp,
+        mode=item.mode,
+        viewer="editor",
+        run_id=None,
+        provenance=dict(origin="Case Provided", method="Measured", rule=item.rule_revision),
+        overview=dict(
+            invoice_id=None,
+            version=None,
+            item_id=item.item_id,
+            row_version=item.revision,
+            disposition=item.classification,
+            reason_codes=list(item.reason_codes),
+            owner="AP",
+            next_action=item.next_action,
+            allowed_actions=[],
+        ),
+        source=dict(document_id=item.document_id, evidence=list(item.evidence)),
+        validation=dict(checks=[], status="NOT_REACHED", cause=list(item.reason_codes)),
+        review=dict(critique="NOT_REACHED", reason=item.classification),
+        approval=dict(state="NOT_STARTED"),
+        payment=dict(state="NOT_CREATED"),
+        processing=dict(provider_calls=0, provider_cost_usd=None, cost_reason="NOT_APPLICABLE"),
+    )

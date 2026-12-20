@@ -1,11 +1,13 @@
 import argparse
 import json
-import sqlite3
 import sys
 from pathlib import Path
 from uuid import uuid4
 
-from acme.application.bootstrap import Mode, Profile, Settings, SystemClock
+from acme.application.bootstrap import LOCAL, Mode, Profile, Settings, SystemClock
+from acme.application.service import compose
+from acme.application.synchronous import Failure, drain, intake
+from acme.projections.receipt import pick
 
 SCENARIOS = ("correction", "payment-recovery", "vp-rejection", "forged-approval")
 
@@ -50,54 +52,156 @@ def parse_args(argv=None):
     return parsed, Settings(profile, parsed.mode, parsed.workspace)
 
 
-def main(argv=None):
-    args, settings = parse_args(argv)
-    if args.scenario == "correction":
-        from acme.evaluation.correction import demonstration
+def save(app, r):
+    folder = app.app.root / "receipts"
+    if folder.is_symlink():
+        raise ValueError
+    folder.mkdir(mode=0o700, exist_ok=True)
+    target = folder / f"{r.receipt_id}-{r.cutoff}.json"
+    data = r.model_dump_json(indent=2)
+    import os
+    from tempfile import NamedTemporaryFile
 
+    with NamedTemporaryFile(mode="w", dir=folder, delete=False) as stream:
+        temp = Path(stream.name)
+        stream.write(data)
+    try:
         try:
-            for event in demonstration(settings.workspace):
-                print(json.dumps(event))
-                if event["event"] == "result":
-                    return 3 if event["owner"] == "IT" else 0
-        except (ValueError, OSError, sqlite3.Error):
-            print("Correction scenario unavailable.", file=sys.stderr)
-        return 3
-    if args.invoice_path and settings.mode == Mode.OFFLINE:
-        from acme.application.intake import ItemResult, Upload
-        from acme.application.service import compose
+            os.link(temp, target)
+        except FileExistsError:
+            if target.is_symlink() or target.read_text() != data:
+                raise ValueError from None
+    finally:
+        temp.unlink()
+    base = app.app.root if app.app.settings.profile == Profile.DEMO else app.app.root.parent
+    return target.relative_to(base).as_posix()
 
-        try:
-            service = compose(settings)
-            with args.invoice_path.open("rb") as source:
-                result = service.execute(
-                    service.fixture("editor"),
-                    Upload(args.invoice_path.name, source),
-                    0,
-                    uuid4().hex,
-                )
-            if isinstance(result, ItemResult):
-                facts = result.model_dump(mode="json", exclude={"signals"})
-                facts.update(workspace_id=service.workspace_id, provider_calls=0)
-                print(json.dumps(dict(event="intake.validation_completed", **facts)))
-                print(json.dumps(dict(event="result", **facts)))
-                return 0
-        except (ValueError, OSError, sqlite3.Error):
-            pass
-        print("Intake unavailable. Check workspace and input.", file=sys.stderr)
-        return 3
-    print(
-        json.dumps(
-            dict(
-                timestamp=SystemClock().now().isoformat(),
-                event="result",
-                mode=settings.mode,
-                correlation_id=str(uuid4()),
-                code="UNSUPPORTED_STAGE",
-                retryable=False,
-                next_action="Use tools/import_samples.py --verify-only for sample coverage.",
-            )
-        )
+
+def output(app, r, **extra):
+    ref = save(app, r)
+    return dict(
+        **r.overview,
+        **pick(
+            r.review,
+            "critique review_complete initial final discrepancy payment_allowed transport_test",
+        ),
+        **pick(r.payment, "payment_id bank_reference attempts target_date"),
+        revision=r.overview["row_version"],
+        approval_status=r.approval["state"],
+        required_roles=r.approval.get("obligations"),
+        round_id=r.approval.get("round_id"),
+        decisions=[
+            pick(d, "step actor_id recorded_at outcome")
+            | ({"reason": d["reason"]} if app.app.settings.profile == Profile.SCENARIO else {})
+            for d in r.approval.get("decisions", [])
+        ],
+        findings=[
+            pick(c, "code line requested available blocking")
+            for c in r.validation.get("checks", [])
+            if c["blocking"]
+        ],
+        payment_status=r.payment["state"],
+        run_id=r.run_id,
+        receipt_ref=ref,
+        receipt_id=r.receipt_id,
+        event_id=r.cutoff,
+        workspace_id=r.workspace_id,
+        provider_calls=r.processing["provider_calls"],
+        provider_cost_usd=r.processing["provider_cost_usd"],
+        simulated=True,
+        **extra,
     )
-    print("Unsupported stage. Requested workflow unavailable.", file=sys.stderr)
-    return 2
+
+
+def main(argv=None, factory=compose):
+    args, settings = parse_args(argv)
+    correlation = uuid4().hex
+
+    def emit(event, **data):
+        print(
+            json.dumps(
+                dict(
+                    timestamp=SystemClock().now().isoformat(),
+                    event=event,
+                    mode=settings.mode,
+                    correlation_id=correlation,
+                )
+                | data
+            ),
+            flush=True,
+        )
+
+    def fail(code, status):
+        emit(
+            "result",
+            code=code,
+            disposition="ERROR",
+            next_action="Check selection, workspace and configuration",
+        )
+        print(
+            "Execution unavailable. Check selection, workspace and configuration.",
+            file=sys.stderr,
+        )
+        return status
+
+    try:
+        if settings.mode == Mode.REPLAY:
+            return fail("INVALID_MODE", 2)
+        if args.scenario:
+            from acme.evaluation.scenarios import demonstrate
+
+            result = demonstrate(args.scenario, settings.workspace, emit, output)
+        else:
+            if (
+                args.resume
+                and not ((settings.workspace or LOCAL / "demo") / ".stores-ready").is_file()
+            ):
+                return fail("MISSING", 2)
+            try:
+                app = factory(settings)
+                turns = []
+            except ValueError:
+                return fail("INVALID_CONFIGURATION", 2)
+            if args.invoice_path:
+                with args.invoice_path.open("rb") as source:
+                    item, r = intake(app, args.invoice_path.name, source, turns=turns)
+                info = pick(
+                    item.model_dump(mode="json"),
+                    "item_id attempt_id batch_id prior_item_id classification intake_outcome",
+                )
+                emit(
+                    "intake.validation_completed",
+                    **info,
+                    invoice_id=item.invoice_id,
+                    event_id=item.event_id,
+                    timestamp=item.timestamp,
+                    workspace_id=app.workspace_id,
+                    run_id=r.run_id,
+                )
+                result = output(app, r) | info
+                if item.intake_outcome == "LINKED":
+                    result["provider_calls"] = 0
+            else:
+                r = drain(app, args.resume, turns=turns)
+                result = output(app, r)
+                result["provider_calls"] = 0
+            if turns:
+                with app.stores.connect() as db:
+                    result["provider_calls"] = db.execute(
+                        """select count(*) from audit_event
+                        where action='usage.started' and command_id in (select value from json_each(?))""",
+                        (json.dumps(turns),),
+                    ).fetchone()[0]
+        emit("result", **result)
+        if result["payment_status"] in ("UNKNOWN", "DISPATCHING") or any(
+            c in ("PAID_REVISION", "UNRESOLVED_REVISION") for c in result["reason_codes"]
+        ):
+            return 4
+        if "LIVE_CONFIGURATION" in result["reason_codes"]:
+            print("Live configuration or permission unavailable.", file=sys.stderr)
+            return 2
+        return 3 if result["owner"] == "IT" else 0
+    except Failure as exc:
+        return fail(str(exc), 2 if str(exc) in ("INVALID", "MISSING", "DENIED") else 3)
+    except Exception:
+        return fail("UNAVAILABLE", 3)

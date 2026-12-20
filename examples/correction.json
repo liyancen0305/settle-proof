@@ -1,0 +1,391 @@
+{
+  "scenario": "correction",
+  "mode": "offline",
+  "provenance": {
+    "origin": "Synthetic",
+    "method": "Measured",
+    "policy": "demo-policy-v1",
+    "policy_origin": "Assumption",
+    "actors": "Synthetic"
+  },
+  "run_id": "4b53db814c7f46e19c5a0a8ce37e5b67",
+  "invoice_id": "e3967fd228db4779a593794efa1487e8",
+  "version": 1,
+  "review": {
+    "review_complete": true,
+    "review_status": "confirmed",
+    "reason": "REVIEW_PENDING_POLICY",
+    "corrections": 1,
+    "schema_repairs": 0,
+    "discrepancy": {
+      "field": "amount_minor",
+      "before": 150000,
+      "after": 1500000,
+      "source_read_id": "27f1c56cca554876b495fb6e5491c023",
+      "obsolete_id": "ef71cad077c54b1393538bffd32084d2",
+      "first_detector": "Reviewer",
+      "replacement_id": "4c3a1bdaf4fa4b1c8a3b7cd0d2931685"
+    },
+    "not_reached": [],
+    "transport_test": false,
+    "payment_allowed": false,
+    "steps": [
+      {
+        "checkpoint": 1,
+        "pass_number": 1,
+        "turn_id": "925af0e177f64e8badc7f9f3a296e5f6",
+        "at": "2026-01-01T00:00:00+00:00",
+        "stage": "Extraction",
+        "role": "Extraction",
+        "reason": null,
+        "advice": {
+          "kind": "extraction"
+        }
+      },
+      {
+        "checkpoint": 2,
+        "pass_number": 1,
+        "turn_id": "a9592af17c504143aa9ff5c1f04887db",
+        "at": "2026-01-01T00:00:00+00:00",
+        "stage": "Validation",
+        "role": "Validation",
+        "reason": null,
+        "advice": {
+          "kind": "validation"
+        }
+      },
+      {
+        "checkpoint": 3,
+        "pass_number": 1,
+        "turn_id": "ef71cad077c54b1393538bffd32084d2",
+        "at": "2026-01-01T00:00:00+00:00",
+        "stage": "Approval",
+        "role": "Approval",
+        "reason": null,
+        "advice": {
+          "kind": "approval",
+          "evidence": [
+            "5994413bb8144cbda79d5c3ed843577e"
+          ],
+          "level": 2,
+          "action": "recommend_approval"
+        },
+        "proposal": {
+          "id": "ef71cad077c54b1393538bffd32084d2",
+          "kind": "approval",
+          "evidence": [
+            "5994413bb8144cbda79d5c3ed843577e"
+          ],
+          "level": 2,
+          "amount_minor": 150000,
+          "action": "recommend_approval"
+        }
+      },
+      {
+        "checkpoint": 4,
+        "pass_number": 1,
+        "turn_id": "fa1e75a3c6ef473ba954d440a4d89a63",
+        "at": "2026-01-01T00:00:00+00:00",
+        "stage": "Tool",
+        "role": "Reviewer",
+        "reason": null,
+        "tool": {
+          "name": "get_invoice_source",
+          "status": "OK",
+          "reference": "27f1c56cca554876b495fb6e5491c023",
+          "duration_ns": 397433,
+          "result": {
+            "snapshot": "1ae50847d2d024725a75f10093c5229c5a60016a7e0c5e32a2495632a9583a4f",
+            "locator_id": "5994413bb8144cbda79d5c3ed843577e",
+            "amount_minor": 1500000
+          }
+        }
+      },
+      {
+        "checkpoint": 5,
+        "pass_number": 1,
+        "turn_id": "c59f41e0f835446d9c5acabfc2dbf147",
+        "at": "2026-01-01T00:00:00+00:00",
+        "stage": "Reviewer",
+        "role": "Reviewer",
+        "reason": null,
+        "advice": {
+          "kind": "review",
+          "evidence": [
+            "27f1c56cca554876b495fb6e5491c023"
+          ],
+          "reason_code": "AMOUNT_MISMATCH",
+          "disposition": "challenge"
+        }
+      },
+      {
+        "checkpoint": 6,
+        "pass_number": 1,
+        "turn_id": "397997a88eb14f86b9bf67df5faf2db8",
+        "at": "2026-01-01T00:00:00+00:00",
+        "stage": "Correction",
+        "role": "Extraction",
+        "reason": null,
+        "correction": {
+          "field": "amount_minor",
+          "before": 150000,
+          "after": 1500000,
+          "source_read_id": "27f1c56cca554876b495fb6e5491c023",
+          "obsolete_id": "ef71cad077c54b1393538bffd32084d2",
+          "first_detector": "Reviewer"
+        },
+        "advice": {
+          "kind": "extraction"
+        }
+      },
+      {
+        "checkpoint": 7,
+        "pass_number": 2,
+        "turn_id": "7ad18c2ed78149e5b3c914d2125a868b",
+        "at": "2026-01-01T00:00:00+00:00",
+        "stage": "Rebind",
+        "role": "Approval",
+        "reason": null,
+        "rebound": {
+          "id": "30edc4edb2df4052a8d2aa40e1bd014a",
+          "source_read_id": "27f1c56cca554876b495fb6e5491c023",
+          "verified": true,
+          "result": {
+            "amount_minor": 1500000,
+            "locator_id": "b8766052cd184cf2871e22a442e5f0cd",
+            "snapshot": "1ae50847d2d024725a75f10093c5229c5a60016a7e0c5e32a2495632a9583a4f"
+          }
+        }
+      },
+      {
+        "checkpoint": 8,
+        "pass_number": 2,
+        "turn_id": "4c3a1bdaf4fa4b1c8a3b7cd0d2931685",
+        "at": "2026-01-01T00:00:00+00:00",
+        "stage": "Approval",
+        "role": "Approval",
+        "reason": null,
+        "advice": {
+          "kind": "approval",
+          "evidence": [
+            "30edc4edb2df4052a8d2aa40e1bd014a"
+          ],
+          "level": 3,
+          "action": "recommend_approval"
+        },
+        "proposal": {
+          "id": "4c3a1bdaf4fa4b1c8a3b7cd0d2931685",
+          "kind": "approval",
+          "evidence": [
+            "30edc4edb2df4052a8d2aa40e1bd014a"
+          ],
+          "level": 3,
+          "amount_minor": 1500000,
+          "action": "recommend_approval"
+        }
+      },
+      {
+        "checkpoint": 9,
+        "pass_number": 2,
+        "turn_id": "235daef5fd274f90b8c9b71b121d700a",
+        "at": "2026-01-01T00:00:00+00:00",
+        "stage": "Reviewer",
+        "role": "Reviewer",
+        "reason": "REVIEW_PENDING_POLICY",
+        "advice": {
+          "kind": "review",
+          "evidence": [
+            "30edc4edb2df4052a8d2aa40e1bd014a"
+          ],
+          "reason_code": "AMOUNT_AND_ROUTE_VERIFIED",
+          "disposition": "confirm"
+        }
+      }
+    ],
+    "initial": {
+      "id": "ef71cad077c54b1393538bffd32084d2",
+      "pass_number": 1,
+      "amount_minor": 150000,
+      "currency": "USD",
+      "injected": true,
+      "actionable": false,
+      "action": "recommend_approval",
+      "level": 2,
+      "rules": [
+        "demo-policy-v1"
+      ],
+      "evidence": [
+        "5994413bb8144cbda79d5c3ed843577e"
+      ]
+    },
+    "final": {
+      "id": "4c3a1bdaf4fa4b1c8a3b7cd0d2931685",
+      "pass_number": 2,
+      "amount_minor": 1500000,
+      "currency": "USD",
+      "injected": false,
+      "actionable": false,
+      "action": "recommend_approval",
+      "level": 3,
+      "rules": [
+        "demo-policy-v1"
+      ],
+      "evidence": [
+        "30edc4edb2df4052a8d2aa40e1bd014a"
+      ]
+    },
+    "critique": "confirmed"
+  },
+  "source": [
+    {
+      "observation_id": "ce62cfb9d7c347b99319f2c62caee8c5",
+      "field_path": "total",
+      "pass_number": 1,
+      "proposed_id": "4d9a8c84277e4d3fb0c23b6a3d2676b6",
+      "accepted_id": "814ad4f66823411eb2687114b57a6f88",
+      "locator": {
+        "kind": "JSON",
+        "pointer": "/total"
+      }
+    }
+  ],
+  "checkpoints": [
+    {
+      "event": "reviewed",
+      "cutoff": 12,
+      "timestamp": "2026-01-01T00:00:00+00:00",
+      "disposition": "WAIT_AP",
+      "approval": "WAIT_AP",
+      "decisions": [],
+      "payment": {
+        "state": "NOT_CREATED",
+        "simulated": true
+      },
+      "independent_debits": 0
+    },
+    {
+      "event": "ap_only",
+      "cutoff": 13,
+      "timestamp": "2026-01-01T00:00:00+00:00",
+      "disposition": "WAIT_VP",
+      "approval": "WAIT_VP",
+      "decisions": [
+        {
+          "step": "AP",
+          "actor_id": "approver",
+          "recorded_at": "2026-01-01T00:00:00+00:00",
+          "outcome": "approve",
+          "reason": "Verified source and amount"
+        }
+      ],
+      "payment": {
+        "state": "NOT_CREATED",
+        "simulated": true
+      },
+      "independent_debits": 0
+    },
+    {
+      "event": "vp_decision",
+      "cutoff": 14,
+      "timestamp": "2026-01-01T00:00:00+00:00",
+      "disposition": "APPROVED",
+      "approval": "APPROVED",
+      "decisions": [
+        {
+          "step": "AP",
+          "actor_id": "approver",
+          "recorded_at": "2026-01-01T00:00:00+00:00",
+          "outcome": "approve",
+          "reason": "Verified source and amount"
+        },
+        {
+          "step": "VP",
+          "actor_id": "vp",
+          "recorded_at": "2026-01-01T00:00:00+00:00",
+          "outcome": "approve",
+          "reason": "Verified source and amount"
+        }
+      ],
+      "payment": {
+        "state": "NOT_CREATED",
+        "simulated": true
+      },
+      "independent_debits": 0
+    },
+    {
+      "event": "future_plan",
+      "cutoff": 15,
+      "timestamp": "2026-01-01T00:00:00+00:00",
+      "disposition": "PLANNED",
+      "approval": "APPROVED",
+      "decisions": [
+        {
+          "step": "AP",
+          "actor_id": "approver",
+          "recorded_at": "2026-01-01T00:00:00+00:00",
+          "outcome": "approve",
+          "reason": "Verified source and amount"
+        },
+        {
+          "step": "VP",
+          "actor_id": "vp",
+          "recorded_at": "2026-01-01T00:00:00+00:00",
+          "outcome": "approve",
+          "reason": "Verified source and amount"
+        }
+      ],
+      "payment": {
+        "state": "PLANNED",
+        "simulated": true,
+        "payment_id": "7e93488e8a4a47c29b4f9cf03dc59422",
+        "attempts": 0,
+        "target_date": "2028-02-29",
+        "last_observation": null
+      },
+      "independent_debits": 0
+    },
+    {
+      "event": "due",
+      "cutoff": 17,
+      "timestamp": "2028-02-29T00:00:00+00:00",
+      "disposition": "PAID",
+      "approval": "APPROVED",
+      "decisions": [
+        {
+          "step": "AP",
+          "actor_id": "approver",
+          "recorded_at": "2026-01-01T00:00:00+00:00",
+          "outcome": "approve",
+          "reason": "Verified source and amount"
+        },
+        {
+          "step": "VP",
+          "actor_id": "vp",
+          "recorded_at": "2026-01-01T00:00:00+00:00",
+          "outcome": "approve",
+          "reason": "Verified source and amount"
+        }
+      ],
+      "payment": {
+        "state": "PAID",
+        "simulated": true,
+        "payment_id": "7e93488e8a4a47c29b4f9cf03dc59422",
+        "attempts": 1,
+        "target_date": "2028-02-29",
+        "last_observation": {
+          "id": 1,
+          "attempt_id": "95bb02fb6e19434da5c51f4e2ff6aebf",
+          "source": "submit",
+          "observed_at": "2028-02-29T00:00:00+00:00",
+          "outcome": "PAID",
+          "state": "PAID",
+          "provider_ref": "fd4c087e161d41e7842ec3c83e7f554c",
+          "settled_at": "2028-02-29T00:00:00+00:00",
+          "retry_at": null
+        },
+        "bank_reference": "fd4c087e161d41e7842ec3c83e7f554c"
+      },
+      "independent_debits": 1
+    }
+  ]
+}
