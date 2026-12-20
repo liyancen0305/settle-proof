@@ -416,3 +416,12 @@ or (actor_id='manager' and cap='adjust_plan');
 """
 for table in ("control_log", "inception", "assessment", "takeover"):
     CONTROLS += prohibit(table, "update") + prohibit(table, "delete")
+
+SCHEDULE = """
+create table payment_schedule(payment_id text references payment,revision integer,
+ data text not null check(json_valid(data)),primary key(payment_id,revision)) strict;
+create table investigation(payment_id text references payment,actor text,kind text,
+ recorded text,note text) strict;
+"""
+for table in ("payment_schedule", "investigation"):
+    SCHEDULE += prohibit(table, "update") + prohibit(table, "delete")

@@ -73,6 +73,8 @@ def workspace(service, actor, filters, cid):
 
             result["pause_revision"] = effective(db, "operate")[0]
             result["pilot"] = effective(db, "business")[1]["pilot"]
+            if "evidence" in caps or "query_bank" in caps:
+                result["navigation"]["Payments"] = "/payments"
             if set(caps) & {"business", "technical", "operate"}:
                 result["navigation"]["Settings"] = "/settings"
             if result["paused"] and "operate" in caps:

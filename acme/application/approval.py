@@ -292,7 +292,7 @@ def bundle_for(db, service, subject, run_id, now):
         )
     ]
     exceptions = verification.exceptions(db, service, subject, now)
-    from acme.application.controls import effective
+    from acme.application.controls import authority_revision
     from acme.application.controls import policy as applicable
 
     rules = applicable(db, row["canonical_id"])
@@ -322,7 +322,7 @@ def bundle_for(db, service, subject, run_id, now):
         raise Stale
     route_data = asdict(path)
     if rules:
-        revision = effective(db, "business")[0]
+        revision = authority_revision(db)
         route_data.update(
             policy=f"business-v{revision}",
             versions=list(range(revision - len(rules) + 1, revision + 1)),

@@ -62,13 +62,15 @@ Segregation {{ a.segregation }} · Editors {{ a.editors|join(', ') or 'none reco
 {% else %}Withheld{% endif %}</article>
 <article><h2>Payment Summary</h2>
 <b>Simulated Payment · {{ p.state }}</b>
+{% if request.query_params.payments %}<a href="/payments?view={{ request.query_params.payments|urlencode }}&amp;selected={{ p.payment_id }}">Return to Payments</a>{% endif %}
+{% if p.state in ("UNKNOWN","DISPATCHING") %}<a href="/payments?view=Unconfirmed&amp;selected={{ p.payment_id }}">Payment unconfirmed · Do not retry</a>{% endif %}
 {% if visible %}
 <p>{{ p.payment_id or 'No payment ID' }} · Payee {{ p.payee_id or 'unverified' }} {% if p.suffix %}ending {{ p.suffix }}{% endif %} · {{ money(o.amount_minor) }} {{ o.currency or '' }}</p>
 <p>Due {{ o.due_date or 'unknown' }} · Scheduled {{ p.target_date or '—' }} · Actual {{ p.last_observation.settled_at if p.state=='PAID' else '—' }} · Transaction {{ p.bank_reference or '—' }}</p>
 <details><summary>Attempts {{ p.attempts|default('N/A') }} · Failures and schedule history</summary>
 {{ p.payment_owner or o.owner or '—' }} · {{ o.next_action }}
 {% for x in p.history %}<p>{{ x.observed_at }} · {{ x.source }} · {{ x.outcome }} · Retry {{ x.retry_at or '—' }}</p>{% endfor %}
-<p>No schedule changes recorded.</p></details>{% endif %}</article>
+{% for x in (p.schedule.changes if p.schedule else []) %}<p>{{ x.previous }} → {{ x.target }} · {{ x.actor }} · {{ x.recorded }} · {{ x.reason }}</p>{% else %}<p>No schedule changes recorded.</p>{% endfor %}{% for x in p.investigation %}<p>{{ x.recorded }} · {{ x.actor }} · {{ x.kind }} · {{ x.note }}</p>{% endfor %}</details>{% endif %}</article>
 <article><h2>Processing Summary</h2>
 {% if visible %}
 <p>AI Inference Cost · {{ m.provider_cost_usd or m.cost_reason }} · AI processing time {{ (m.ai_ms|string ~ ' ms') if m.ai_ms!=none else 'unknown' }}</p>

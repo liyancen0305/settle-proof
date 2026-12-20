@@ -11,7 +11,7 @@
 <article>Last successful review · {{ d.last_success or 'None recorded' }}
 <p>Worker {{ d.worker }} · Heartbeat age {{ d.heartbeat_age if d.heartbeat_age!=none else 'N/A' }} seconds · Ready {{ d.ready }} · Oldest eligible {{ d.oldest if d.oldest!=none else 'N/A' }} seconds</p>
 Outstanding payments {{ d.outstanding }} · Unknown {{ d.unknown }} · Investigate unknown payments with AP by original payment ID lookup only.</article>
-{% for p in d.investigations %}<form method="post" action="/api/v1/payments/{{ p.payment_id }}/lookup">{{ security(p.row_version) }}{{ p.state }} · {{ p.payment_id }} <button>Look up original payment</button></form>{% endfor %}
+{% for p in d.investigations %}<a href="/payments?view=Unconfirmed&amp;selected={{ p.payment_id }}">Payment unconfirmed · Do not retry</a><form method="post" action="/api/v1/payments/{{ p.payment_id }}/lookup">{{ security(p.row_version) }}{{ p.state }} · {{ p.payment_id }} <button>Look up original payment</button></form>{% endfor %}
 <h2>Needs intervention</h2>
 <table><thead><tr><th>Cause</th><th>Count</th><th>Oldest (s)</th><th>Owner</th></tr></thead>
 <tbody>{% for cause,g in d.groups.items() %}<tr><td>{{ cause }}</td><td>{{ g.count }}</td><td>{{ g.oldest }}</td><td>{{ g.owner }}</td></tr>{% else %}<tr><td colspan="4">No open failures</td></tr>{% endfor %}</tbody></table>

@@ -150,6 +150,8 @@ def build(db, service, actor, result, selection):
     ]
     state = approval["state"]
     disposition, owner, action = next_step(pay, state, holds, agent)
+    if "MISSED_SCHEDULE" in holds:
+        owner, action = "AP Manager", "Confirm or adjust missed schedule"
     if state == "WAIT_AP":
         holds.append("MISSING_AP_DECISION")
     if state == "WAIT_VP":
@@ -215,7 +217,10 @@ def build(db, service, actor, result, selection):
     payment = dict(
         state=pay,
         simulated=True,
-        **pick(f, "payment_id attempts target_date last_observation payment_owner"),
+        **pick(
+            f,
+            "payment_id attempts target_date last_observation payment_owner schedule investigation",
+        ),
     )
     if pay != "PAID" and payment.get("last_observation"):
         payment["last_observation"].pop("provider_ref", None)

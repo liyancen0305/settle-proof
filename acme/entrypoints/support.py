@@ -97,6 +97,10 @@ def install(app, s, describe, actors):
             if isinstance(result, Created):
                 return JSONResponse(result, status_code=202 if cls is Repair else 201)
             return result
+        if cls is Lookup and request.query_params.get("payments") == "1":
+            return RedirectResponse(
+                "/payments?view=Unconfirmed&selected=" + cmd.payment_id, 303
+            )
         return RedirectResponse(
             "/ops" if cls in (Repair, Lookup) else "/feedback/" + result["invoice_id"], 303
         )

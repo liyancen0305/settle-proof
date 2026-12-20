@@ -21,8 +21,15 @@ def install(app, service, describe):
     ):
         current = app.state.session(request)
         params = request.query_params
-        if set(params) - {"run_id", "as_of_event_id"} or len(params.multi_items()) != len(
-            params
+        if set(params) - {"run_id", "as_of_event_id", "payments"} or len(
+            params.multi_items()
+        ) != len(params):
+            raise Problem(422)
+        if "payments" in params and params["payments"] not in (
+            "Scheduled",
+            "On hold",
+            "Unconfirmed",
+            "Settled",
         ):
             raise Problem(422)
         r = checked(

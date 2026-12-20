@@ -227,7 +227,13 @@ def project(db, actor, now, ref, event):
         facts.pop("agent", None)
         facts.pop("security", None)
         facts.pop("approval", None)
-        for field in ("last_observation", "payment_id", "bank_reference"):
+        for field in (
+            "last_observation",
+            "payment_id",
+            "bank_reference",
+            "schedule",
+            "investigation",
+        ):
             facts.pop(field, None)
     elif "validation_ref" in facts:
         from acme.application.validation import report
@@ -337,6 +343,19 @@ class Service:
                 from acme.application.shadow import assess
 
                 return assess(self, actor, command, expected_revision, command_id, cid)
+            from acme.application import payment_actions
+
+            if isinstance(command, (payment_actions.Note, payment_actions.Reschedule)):
+                if self.app.settings.profile != "demo" or not hasattr(self, "bank"):
+                    return error("DENIED", cid)
+                return payment_actions.execute(
+                    self,
+                    actor,
+                    type(command).model_validate(command),
+                    expected_revision,
+                    command_id,
+                    cid,
+                )
             if isinstance(command, controls.COMMANDS):
                 if self.app.settings.mode == Mode.REPLAY or self.app.settings.profile != "demo":
                     return error("DENIED", cid)
@@ -616,6 +635,12 @@ class Service:
                 from acme.application.shadow import blind
 
                 return blind(self, actor, scope, filters, cid)
+            if filters == {"kind": "payments"} and scope == "workspace":
+                from acme.projections.payments import browse
+
+                if not hasattr(self, "bank"):
+                    return error("DENIED", cid)
+                return browse(self, actor, cid)
             if filters == {"kind": "settings"} and scope == "workspace":
                 from acme.application.controls import read
 

@@ -78,6 +78,7 @@ Next action ·
 <h2>{{ t.number or t.filename or t.subject }} · {{ t.supplier or 'Supplier unverified' }}</h2>
 <p>Owner {{ t.owner or 'Unassigned' }} · Wait {{ t.wait_minutes }} min · Due {{ t.deadline or 'unknown' }}</p>
 <p>Next Action · <a href="{{ t.url }}">{{ t.kind }}</a> {{ email(t.email) }}</p>
+{% if t.payment_link %}<a href="{{ t.payment_link }}">Review payment hold</a>{% endif %}
 {% for match in t.matches %}<a href="/matches/{{ match.case_id }}">Compare · {{ match.code }}</a>{% endfor %}
 {% if not object_id %}<a href="/tasks/{{ t.task_id }}?{{ filters|urlencode }}">Task details</a>{% endif %}
 {% if kind=='notifications' %}

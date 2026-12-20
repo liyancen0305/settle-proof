@@ -2,7 +2,7 @@ from fastapi import Request
 from fastapi.responses import RedirectResponse
 
 from acme.adapters.storage import opaque
-from acme.application.controls import Change, Pause, Resume, Review
+from acme.application.controls import Activate, Change, Pause, Resume, Review
 from acme.entrypoints.operations import Payload
 from acme.entrypoints.web import Problem, checked, mutation, query, templates
 
@@ -73,6 +73,10 @@ def install(app, s, describe, actors):
     @app.post("/api/v1/settings/changes/{identity}/review")
     async def review(request: Request, identity: str):
         return await post(request, Review, proposal_id=identity)
+
+    @app.post("/api/v1/settings/changes/{identity}/activate")
+    async def activate(request: Request, identity: str):
+        return await post(request, Activate, proposal_id=identity)
 
     @app.post("/api/v1/automation/pause")
     async def pause(request: Request):

@@ -7,6 +7,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
 from threading import Event, Thread
+from zoneinfo import ZoneInfo
 
 from acme.adapters.storage import Stale, opaque
 from acme.application.service import Error
@@ -67,6 +68,14 @@ def flush(db):
             (invoice, revision),
         )
         retry = (f.get("last_observation") or {}).get("retry_at")
+        due = f.get("target_date") if stage == "resume" else None
+        available = datetime.fromisoformat(retry).timestamp() if retry else 0
+        if due and (zone := f.get("schedule", {}).get("zone")):
+            available = max(
+                available,
+                datetime.fromisoformat(due).replace(tzinfo=ZoneInfo(zone)).timestamp(),
+            )
+            due = None
         db.execute(
             """insert into work(event_id,invoice_id,version,revision,stage,checkpoint,run_id,state,due,available,reason)
         values(?,?,?,?,?,?,?,?,?,?,?) on conflict do nothing""",
@@ -79,8 +88,8 @@ def flush(db):
                 agent.get("checkpoint", 0),
                 agent.get("run_id"),
                 state,
-                f.get("target_date") if stage == "resume" else None,
-                datetime.fromisoformat(retry).timestamp() if retry else 0,
+                due,
+                available,
                 agent.get("reason") if state == "NEEDS_HUMAN" else None,
             ),
         )

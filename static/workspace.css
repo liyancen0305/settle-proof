@@ -89,3 +89,12 @@ main table {width:100%;text-align:left;border-collapse:collapse;background:white
 main th,main td {padding:.65rem;border-bottom:1px solid #dae2eb}
 main summary {cursor:pointer;color:#005550;font-weight:600}
 main article details[open] form {margin-top:1rem}
+.payment-views { display:flex; flex-wrap:wrap; margin:1.25rem 0; gap:.5rem }
+.payment-views a { color:#16445b; background:white; border:1px solid #cad9e4; border-radius:.5rem; padding:.6rem .85rem }
+.payment-views a:hover,.payment-views a[aria-current] { background:#16445b; color:white }
+.payment-grid { overflow-x:auto }
+.payment-grid table { min-width:48rem; font-variant-numeric:tabular-nums }
+.payment-grid td { vertical-align:top }
+.payment-grid strong { display:block; color:#942e23 }
+#detail ol { border-left:3px solid #cad9e4; padding-left:2rem }
+#detail li { padding:.45rem 0 }

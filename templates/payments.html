@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% macro keys(p) %}
+<input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="command_id" value="{{ new_key() }}"><input type="hidden" name="revision" value="{{ p.revision }}">
+{% endmacro %}
+{% block content %}
+<h1 id="title">Payments</h1>
+<nav class="payment-views" aria-label="Payment status">{% for group in views %}<a href="/payments?view={{ group|urlencode }}" {% if view==group %}aria-current="page"{% endif %}>{{ group }} ({{ rows|selectattr('group','equalto',group)|list|length }})</a> {% endfor %}</nav>
+<h2>{{ view }}</h2>
+<div class="payment-grid" tabindex="0" role="region" aria-label="Payments by date"><table><thead><tr><th>Simulated Payment</th><th>Amount · USD</th><th>Due</th><th>Scheduled</th><th>Paid · UTC</th><th>Holds and next action</th></tr></thead>
+<tbody>{% for p in rows if p.group==view %}
+<tr><td><a href="?view={{ view|urlencode }}&amp;selected={{ p.payment_id }}#detail">{{ p.payment_id }}</a><br>{{ p.state }}</td><td>{{ money(p.amount_minor) if p.invoice_id else 'Withheld' }}</td><td>{{ p.due }} {{ 'Overdue' if p.overdue }}</td><td>{{ p.scheduled }}</td><td>{{ p.paid or '—' }}</td>
+<td>{{ p.holds|join(', ') }} {{ p.next_action }}
+{% if p.group=='Unconfirmed' %}<strong>Payment unconfirmed · Do not retry</strong> <a href="?view=Unconfirmed&amp;selected={{ p.payment_id }}#detail">Open investigation</a>{% endif %}</td></tr>
+{% else %}<tr><td colspan="6">No payments in this view.</td></tr>{% endfor %}</tbody></table></div>
+{% for p in rows if selected==p.payment_id %}
+<article id="detail"><h2>Simulated Payment · {{ p.state }}</h2>
+<p>Original ID {{ p.payment_id }} · Reference {{ p.reference or 'Unconfirmed' }} · Attempts {{ p.attempts }} · Owner {{ p.owner }}</p>
+{% if p.invoice_id %}<a href="/invoices/{{ p.invoice_id }}/versions/{{ p.version }}/receipt?payments={{ view|urlencode }}">Decision Receipt</a> · Account ending {{ p.suffix or 'unknown' }}
+{% set c=p.schedule %}
+<p aria-live="polite" tabindex="-1" {% if c.changes %}autofocus{% endif %}>Current target {{ p.scheduled }} · Original target {{ c.original }} · Original due date {{ p.due }} · Revision {{ c.revision }}</p>
+<p>Calendar assumption · {{ c.calendar }} {{ c.zone or '' }} · Holidays {{ c.holidays|join(', ') or 'none' }} · Buffer {{ c.buffer_days }} business days</p>
+{% for change in c.changes %}<p class="date-change">{{ change.previous }} → {{ change.target }} · {{ change.actor }} · {{ change.recorded }} · {{ change.reason }}</p>{% endfor %}
+{% endif %}
+{% if 'reschedule' in p.actions %}
+<h3>Change scheduled date</h3>
+{% if c.missed %}<p class="finding">Missed schedule · Manager confirmation required</p>{% endif %}
+<form method="post" action="/api/v1/payments/{{ p.payment_id }}/reschedule">{{ keys(p) }}<input type="hidden" name="view" value="{{ view }}">
+<label>Proposed local date<input type="date" name="new_date" required value="{{ p.proposed }}"></label><label>Reason<input name="reason" maxlength="300" required></label><button>Change scheduled date</button></form>{% endif %}
+{% if p.group=='Unconfirmed' %}<h3>Payment unconfirmed · Do not retry</h3>{% endif %}
+<h3>Investigation and transfer timeline</h3>
+<ol>{% for e in p.timeline %}<li>{{ e.recorded_at }} · {{ e.actor_id }} · {{ e.action }} {% if e.attempts %}· Attempt {{ e.attempts }}{% endif %} · {{ e.reason }} {% if e.observation %}· Bank observation {{ e.observation }}{% endif %}</li>{% endfor %}</ol>
+{% for kind,label in [('it_evidence','IT evidence'),('ap_disposition','AP disposition')] if kind in p.actions %}
+<form method="post" action="/api/v1/payments/{{ p.payment_id }}/investigations">{{ keys(p) }}<input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="kind" value="{{ kind }}">
+<label>{{ label }}<input required name="reason" maxlength="300"></label><button>Record {{ label }}</button></form>{% endfor %}
+{% if 'lookup' in p.actions %}<form method="post" action="/api/v1/payments/{{ p.payment_id }}/lookup?payments=1">{{ keys(p) }}<button>Look up original payment</button></form>{% endif %}
+</article>{% endfor %}
+{% endblock %}

@@ -64,7 +64,12 @@ class Review(Pause):
     evidence: Reason | None = None
 
 
-COMMANDS = (Change, Pause, Review)
+class Activate(Pause):
+    area: Literal["business"] = "business"
+    proposal_id: Key
+
+
+COMMANDS = (Change, Pause, Review, Activate)
 
 
 def history(db, area):
@@ -99,7 +104,9 @@ def read(s, actor, cid):
                 for r in rows:
                     if r["id"] in done:
                         r["status"] = next(
-                            d["status"] for d in rows if d.get("proposal_id") == r["id"]
+                            d["status"]
+                            for d in reversed(rows)
+                            if d.get("proposal_id") == r["id"]
                         )
                     elif r["status"] == "PENDING":
                         r["pending"] = True
@@ -108,11 +115,22 @@ def read(s, actor, cid):
     return data or error("DENIED", cid)
 
 
+def authority_revision(db):
+    return max(
+        (
+            r["revision"]
+            for r in history(db, "business")
+            if r["status"] == "ACTIVE" and r["action"] != "activate"
+        ),
+        default=0,
+    )
+
+
 def policy(db, canonical):
     if db.execute("pragma user_version").fetchone()[0] < 13:
         return []
     rows = [r for r in history(db, "business") if r["status"] == "ACTIVE"]
-    if not rows:
+    if not any(r["action"] != "activate" for r in rows):
         return []
     start = db.execute(
         """with recursive family(id) as (select ? union select b.canonical_id from family
@@ -121,7 +139,9 @@ def policy(db, canonical):
     select min(revision) from inception join family on canonical_id=id""",
         (canonical,),
     ).fetchone()[0]
-    return ([Business().model_dump()] + [r["values"] for r in rows])[start:]
+    # Calendar-only revisions leave the authorization basis unchanged.
+    end = authority_revision(db)
+    return ([Business().model_dump()] + [r["values"] for r in rows[:end]])[min(start, end) :]
 
 
 def refresh(db, s, actor, key, cid):
@@ -234,6 +254,40 @@ def execute(s, actor, cmd, rev, key, cid):
                 )
                 if area == "technical" and set(cmd.diff) == {"sla_hours"}:
                     row.update(status="ACTIVE", revision=base + 1, effective=now)
+        elif isinstance(cmd, Activate):
+            from acme.application.schedule import calendar
+
+            rows = history(db, area)
+            proposal = next((r for r in rows if r["id"] == cmd.proposal_id), None)
+            reviews = [r for r in rows if r.get("proposal_id") == cmd.proposal_id]
+            if (
+                not proposal
+                or proposal["base"] != base
+                or proposal["status"] != "PENDING"
+                or set(proposal["diff"]) != {"buffer_days"}
+                or len(reviews) != 1
+                or reviews[0]["status"] != "PENDING_CALENDAR"
+                or reviews[0]["base"] != base
+                or proposal["values"]
+                != Business.model_validate(current | proposal["diff"]).model_dump()
+            ):
+                raise Stale
+            checker = reviews[0]
+            if proposal["actor"] == checker["actor"]:
+                return s._deny(db, actor, cid)
+            for party in (proposal, checker):
+                original = grant(db, party["actor"], area, "*", now, party["grant_id"])
+                if not original or original["revision"] != party["grant_revision"]:
+                    return s._deny(db, actor, cid)
+            row.update(
+                proposal_id=cmd.proposal_id,
+                review_id=checker["id"],
+                calendar=calendar(s.app.settings),
+                status="ACTIVE",
+                revision=base + 1,
+                values=proposal["values"],
+                effective=now,
+            )
         elif isinstance(cmd, Review):
             rows = history(db, area)
             proposal = next((r for r in rows if r["id"] == cmd.proposal_id), None)
@@ -297,7 +351,7 @@ def execute(s, actor, cmd, rev, key, cid):
             "insert into control_log values(?,?,?,?)",
             (row["id"], area, action, json.dumps(row)),
         )
-        if row["status"] == "ACTIVE" and area == "business":
+        if row["status"] == "ACTIVE" and area == "business" and not isinstance(cmd, Activate):
             refresh(db, s, actor, key, cid)
         operations.save(
             db,

@@ -71,7 +71,9 @@ def parse_args(argv=None):
         if parsed.isolated_eval
         else Profile.DEMO
     )
-    return parsed, Settings(profile, parsed.mode, parsed.workspace)
+    return parsed, Settings(
+        profile, parsed.mode, parsed.workspace, business_calendar=parsed.serve
+    )
 
 
 def save(app, r):

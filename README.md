@@ -73,7 +73,11 @@ The [operations tests](tests/stages/test_s15_operations.py) seed disposable fail
 
 ### Settings and emergency controls
 
-Use separate browser contexts for the two synthetic users. As **manager**, choose **Settings**, select the VP threshold and propose `10000000` USD cents with a reason. As **vp**, read the before and after values, then approve or reject. A stale proposal requires a new submission. To roll back, propose the previous value against the current revision. Global buffer decisions await calendar activation.
+Use separate browser contexts for the two synthetic users. As **manager**, choose **Settings**, select the VP threshold and propose `10000000` USD cents with a reason. As **vp**, read the before and after values, then approve or reject. A stale proposal requires a new submission. To roll back, propose the previous value against the current revision. For a global buffer, propose the number of business days separately. After the second user approves, open **Settings** and select **Activate reviewed buffer** with a reason. Only newly created plans use the change.
+
+On **Payments**, choose Scheduled, On hold, Unconfirmed or Settled. Select a transfer ID to inspect its history. The web demo assumes Monday through Friday in America/Chicago, with no holidays unless configured. A due date on a weekend or holiday rolls back before applying the buffer. A missed target waits for the synthetic **manager** to confirm an eligible date with a reason under **Change scheduled date**. A scheduled date alone never proves payment.
+
+For **Payment unconfirmed · Do not retry**, open the investigation as **it** to record technical evidence. Use **editor** in a separate context to record the AP disposition. Both entries appear in the timeline. IT can look up the original ID during a pause. Only a matching simulated ledger result can confirm settlement. See [the scheduling tests](tests/stages/test_s17_schedule.py) for the holiday and lost-response fixtures.
 
 For an Assisted pilot propose `Assisted` as the pilot stage. Set the cohort to a supplier ID such as `S05` and the sampling rate to `500` basis points before proposing `Limited`. Expanded also accepts `all`. Only a reviewed policy can broaden automation. Open cases retain stricter requirements. On **Tasks**, AP can record evidence, a manual recommendation or an external case reference for interrupted reviews. A reported external payment requires investigation. No handoff releases funds.
 
@@ -150,7 +154,7 @@ Use a disposable output directory in place of the final dot to preview the table
 
 ## Limits and rationale
 
-The local demo trusts the host and synthetic identities. It uses a seeded payee directory, fixed policy and zero scheduling buffer. Real supplier verification, bank connectivity and production authentication are absent. Pilot comparisons and multi-arm evaluation are later work. No Live experiment, model-quality comparison or savings measurement is claimed.
+The local demo trusts the host and synthetic identities. It uses a seeded payee directory, versioned demonstration policy and an initial zero scheduling buffer. Real supplier verification, bank connectivity and production authentication are absent. Pilot comparisons and multi-arm evaluation are later work. No Live experiment, model-quality comparison or savings measurement is claimed.
 
 For authorized Live testing only, the dormant adapter requires server-side `ACME_ENABLE_LIVE=1`, `GROK_MODEL`, `XAI_API_KEY` and `ACME_LIVE_SHA256` matching the approved file. The opt-in command is `python main.py --invoice_path=data/invoices/invoice1.txt --mode=live --isolated-eval`. A real transport has no verified upper bound in this build. Enforcement stops it with BUDGET_HOLD before transmission. No credential is needed for the demo. Never put credentials in arguments. Only an injected HTTP transport was tested. Offline evaluation uses `--mode=offline --isolated-eval` and cannot dispatch.
 

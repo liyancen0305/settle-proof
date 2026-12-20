@@ -9,7 +9,7 @@ from typing import Literal
 
 from acme.adapters.bank import Bank, Payload
 from acme.adapters.storage import Stale, opaque
-from acme.application import approval, validation
+from acme.application import approval, schedule, validation
 from acme.application.bootstrap import Mode, Profile
 from acme.application.service import Command, Request, allowed, error, freeze, project
 
@@ -53,6 +53,16 @@ def summarize(db, subject, facts):
         target_date=facts["due_date"],
         last_observation=dict(obs) if obs else None,
     )
+    c = schedule.load(db, p, facts["due_date"])
+    facts.update(schedule=c, target_date=c["target"])
+    if db.execute("pragma user_version").fetchone()[0] >= 14:
+        facts["investigation"] = [
+            dict(x)
+            for x in db.execute(
+                "select actor,kind,recorded,note from investigation where payment_id=? order by rowid",
+                (key,),
+            )
+        ]
     holds = [
         r[0]
         for r in db.execute(
@@ -63,6 +73,9 @@ def summarize(db, subject, facts):
     if p["state"] in OUTSTANDING:
         holds.append("VERIFY_SETTLEMENT")
         facts["payment_owner"] = "IT and AP"
+    elif c["missed"] and p["state"] == "PLANNED":
+        holds.append("MISSED_SCHEDULE")
+        facts["payment_owner"] = "AP Manager"
     elif holds or p["state"] == "FAILED":
         facts["payment_owner"] = "AP"
     facts["holds"] = list(dict.fromkeys(facts.get("holds", []) + holds))
@@ -233,6 +246,8 @@ class Operation:
         self.key = p["payment_id"] if p else opaque()
         state = p["state"] if p else None
         self.lookup = state in OUTSTANDING
+        if isinstance(self, Investigation) and (not self.lookup or rev != v["row_version"]):
+            raise Stale
         if p and (
             state in ("FAILED", "CANCELLED", "PAID")
             or (self.cmd.kind == "plan" and self.lookup)
@@ -324,9 +339,8 @@ class Operation:
             account_ref=binding.account_ref,
         )
         if p:
-            if p["schedule_revision"] != 1 or any(
-                p[k] != val for k, val in self.fields.model_dump().items()
-            ):
+            c = schedule.load(db, p, v["due_date"])
+            if any(p[k] != val for k, val in self.fields.model_dump().items()):
                 raise Stale
         else:
             db.execute(
@@ -341,7 +355,10 @@ class Operation:
                     binding.account_ref,
                 ),
             )
-        if self.cmd.kind == "plan" or a.app.clock.today().isoformat() < v["due_date"]:
+            c = schedule.create(db, a, self.key, v["due_date"], r)
+        if c["missed"]:
+            return self.record(db, before, rev, "payment.held", "MISSED_SCHEDULE")
+        if self.cmd.kind == "plan" or schedule.local(a, c).isoformat() < c["target"]:
             return self.record(db, before, rev, "payment.planned", "DUE_DATE")
         self.number = 1
         if last:

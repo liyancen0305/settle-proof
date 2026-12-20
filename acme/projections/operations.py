@@ -223,6 +223,16 @@ def queue(db, actor, now, q, scope, service):
         if inv and t["kind"] == "Review invoice":
             from acme.application import approval, budget, takeover
 
+            payment = db.execute(
+                """select p.payment_id,state,json_extract(data,'$.missed') from payment p
+                left join payment_schedule s on s.payment_id=p.payment_id and s.revision=p.schedule_revision
+                where p.invoice_id=? and p.version=?""",
+                (i, t["version"]),
+            ).fetchone()
+            if payment and payment[1] in ("UNKNOWN", "DISPATCHING"):
+                r["payment_link"] = "/payments?view=Unconfirmed&selected=" + payment[0]
+            elif payment and payment[1] == "PLANNED" and payment[2]:
+                r["payment_link"] = "/payments?view=On%20hold&selected=" + payment[0]
             if stop := takeover.pending(db, i, t["version"]):
                 r["handoff"] = dict(
                     reason=stop["reason"],

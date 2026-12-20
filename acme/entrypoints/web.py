@@ -390,8 +390,10 @@ def create_app(service, *, worker=True):
 
     install(app, service, describe, FIXTURES if demo else {})
     from acme.entrypoints.controls import install as controls_routes
+    from acme.entrypoints.payments import install as payment_routes
     from acme.entrypoints.support import install as support_routes
 
+    payment_routes(app, service, describe, FIXTURES if demo else {})
     controls_routes(app, service, describe, FIXTURES if demo else {})
     support_routes(app, service, describe, FIXTURES if demo else {})
     from acme.entrypoints.receipts import install as receipts
