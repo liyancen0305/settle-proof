@@ -161,19 +161,36 @@ def browse(s, actor, scope, q, cid):
         if not all(allowed(db, actor, c, scope, now) for c in ("read", "evidence")):
             return error("DENIED", cid)
         sub = (scope, v)
+        pin = q.get("pin")
+        if pin and sub != (pin["invoice"], pin["version"]):
+            return error("MISSING", cid)
         event = db.execute(
-            "select after_ref,event_id from audit_event where invoice_id=? and version=? order by event_id desc limit 1",
-            sub,
+            "select after_ref,event_id from audit_event where invoice_id=? and version=? and event_id<=? order by event_id desc limit 1",
+            (*sub, pin["cutoff"] if pin else 2**63 - 1),
         ).fetchone()
         if not event:
             return error("MISSING", cid)
         f = project(db, actor, now, *event).snapshot
+        if pin and (
+            event[1] != pin["cutoff"]
+            or pin["run_id"]
+            != (
+                f.get("agent", {}).get("run_id")
+                or db.execute(
+                    "select run_id from audit_event where event_id=?", (event[1],)
+                ).fetchone()[0]
+            )
+        ):
+            return error("MISSING", cid)
         try:
             rows = source(db, s, f, eid)
         except MissingSource:
             return error("SOURCE_MISSING", cid)
         if eid:
-            row = next((r for r in rows if r["id"] == eid), None)
+            row = next(
+                (r for r in rows if r["id"] == eid and (not pin or r["name"] == pin["field"])),
+                None,
+            )
             if not row:
                 return error("MISSING", cid)
             if not q.get("image"):

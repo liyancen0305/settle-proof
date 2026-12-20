@@ -374,7 +374,9 @@ def create_app(service, *, worker=True):
     from acme.entrypoints.operations import install
 
     install(app, service, describe, FIXTURES if demo else {})
+    from acme.entrypoints.receipts import install as receipts
     from acme.entrypoints.verification import install as reviewers
 
+    receipts(app, service, describe)
     reviewers(app, service, describe, FIXTURES if demo else {})
     return app

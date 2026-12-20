@@ -16,6 +16,7 @@
 {% else %}<p>No exhausted jobs require investigation.</p>{% endfor %}
 {% else %}<p>No active access. Ask the demo administrator to check your grants.</p>{% endif %}
 {% elif detail %}
+<a class="action" href="/invoices/{{ rows.invoice_id }}/versions/{{ rows.version }}/receipt?as_of_event_id={{ rows.cutoff }}">Decision Receipt</a>
 <article><h2>{{ rows.supplier or 'Supplier unverified' }}</h2>
 {% for label,key in [('Invoice ID','invoice_id'),('Version','version'),('Revision','row_version'),('Workflow','workflow'),('Payment','payment'),('Due','due_date'),('Owner','owner'),('Next action','next_action'),('Receipt','receipt_id'),('Event','cutoff')] %}
 <p><strong>{{ label }}</strong> {{ rows[key] if rows[key]!=none else 'Unknown' }}</p>{% endfor %}

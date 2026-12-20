@@ -8,8 +8,12 @@ from typing import Literal
 from acme.domain.records import Key, Record
 
 
+class MissingPin(ValueError):
+    pass
+
+
 class Selection(Record):
-    kind: Literal["receipt"]
+    kind: Literal["receipt", "receipt_view"]
     version: int
     cutoff: int | None = None
     run_id: Key | None = None
@@ -122,10 +126,12 @@ def build(db, service, actor, result, selection):
     visible = "document_id" in f
     agent = f.get("agent", {})
     run = agent.get("run_id") or (event["run_id"] if visible else None)
-    if selection.run_id and visible and selection.run_id != run:
+    if selection.run_id and selection.run_id != run:
+        if selection.kind == "receipt_view":
+            raise MissingPin
         raise ValueError
     approval = f.get("approval", dict(state="NOT_STARTED", decisions=[]))
-    if service.app.settings.profile != "scenario":
+    if service.app.settings.profile != "scenario" and selection.kind == "receipt":
         for decision in approval["decisions"]:
             decision["reason"] = "WITHHELD"
             decision.pop("requested", None)
@@ -148,7 +154,7 @@ def build(db, service, actor, result, selection):
         disposition = f["workflow"]
     overview = pick(
         f,
-        "invoice_id version row_version amount_minor currency due_date issue_date workflow state",
+        "invoice_id version row_version supplier amount_minor currency due_date issue_date workflow state",
     )
     overview.update(
         disposition=disposition,
@@ -213,7 +219,7 @@ def build(db, service, actor, result, selection):
     attempts = [a for a in usage.get("attempts", []) if a["run_id"] == run]
     processing = dict(
         provider_calls=len(attempts),
-        attempts=attempts,
+        attempts=[{k: v for k, v in a.items() if k != "provider_ref"} for a in attempts],
         provider_cost_usd=format(sum(Decimal(a["fee_usd"]) for a in attempts), "f")
         if attempts and all(a["fee_usd"] is not None for a in attempts)
         else None,
@@ -225,12 +231,37 @@ def build(db, service, actor, result, selection):
             else None
         ),
     )
+    if visible:
+        enrich(db, f, event, source, approval, validation, payment, processing)
     if not visible:
         overview["reason_codes"] = []
         source = review = validation = approval = processing = {"status": "WITHHELD"}
         overview.update(
             disposition=f["workflow"], next_action="Request authorized review", owner=None
         )
+    if selection.kind == "receipt_view":
+        overview["historical"] = bool(
+            db.execute(
+                "select 1 from invoice where invoice_id=? and (current_version<>? or exists(select 1 from audit_event where invoice_id=? and version=? and event_id>?))",
+                (f["invoice_id"], f["version"], f["invoice_id"], f["version"], result.event_id),
+            ).fetchone()
+        )
+        overview["allowed_actions"] = []
+        if not visible:
+            payment = dict(state=pay, simulated=True, target_date=f.get("target_date"))
+        else:
+            approval["notes"] = [
+                dict(row)
+                for row in db.execute(
+                    """select actor_id,recorded_at,action,reason from audit_event
+                where invoice_id=? and version=? and event_id<=? and action in ('comment_invoice','edit_amount') order by event_id""",
+                    (f["invoice_id"], f["version"], result.event_id),
+                )
+            ]
+            approval["decisions"] = [
+                pick(d, "step actor_id outcome reason requested recorded_at")
+                for d in approval["decisions"]
+            ]
     return ReceiptSnapshot(
         receipt_id=result.ref,
         workspace_id=service.workspace_id,
@@ -285,4 +316,130 @@ def admission(app, item):
         approval=dict(state="NOT_STARTED"),
         payment=dict(state="NOT_CREATED"),
         processing=dict(provider_calls=0, provider_cost_usd=None, cost_reason="NOT_APPLICABLE"),
+    )
+
+
+def enrich(db, f, event, source, approval, validation, payment, processing):
+    """Use immutable basis and revision-bound records, never current case state."""
+    from collections import Counter
+    from datetime import datetime
+
+    sub = f["invoice_id"], f["version"]
+    report = f.get("validation", {})
+    source["fields"] = []
+    obs = report.get("observations")
+    if obs:
+        for line, group in enumerate([obs["header"], *obs["lines"]]):
+            for field, values in group.items():
+                if field in ("beneficiary", "account", "bank"):
+                    continue
+                name = (f"Line {line} " if line else "") + field
+                for value in values:
+                    issues = [
+                        c["code"]
+                        for c in validation["checks"]
+                        if c["status"] == "FAIL"
+                        and f"{report['document_id']}:{value['index']}"
+                        in (c.get("source") or [])
+                    ]
+                    source["fields"].append(
+                        dict(
+                            name=name,
+                            index=value["index"],
+                            value=value["raw"],
+                            issues=issues,
+                            primary=bool(issues)
+                            or name
+                            in ("total", "supplier", "number", "due", "currency", "issue"),
+                        )
+                    )
+    validation["totals"] = dict(Counter(c["status"] for c in validation["checks"]))
+    entries = {}
+    validation["overrides"] = []
+    if db.execute("pragma user_version").fetchone()[0] >= 11:
+        for key, actor, at, raw in db.execute(
+            "select id,actor,recorded,data from case_entry where invoice_id=? and version=? and revision<? order by rowid",
+            (*sub, f["row_version"]),
+        ):
+            entry = entries[key] = json.loads(raw)
+            if entry["kind"] == "verification":
+                validation["waiting_party"] = entry["party"]
+            if entry.get("verdict") == "approve":
+                req = entries[entry["request_id"]]
+                code = db.execute(
+                    "select code from finding where finding_id=?", (req["finding_id"],)
+                ).fetchone()[0]
+                validation["overrides"].append(
+                    dict(
+                        code=code,
+                        reviewer=actor,
+                        at=at,
+                        evidence=req["response_id"],
+                        finding=req["finding_id"],
+                        reason=entry["reason"],
+                    )
+                )
+    decisions = approval["decisions"]
+    editors = [
+        row[0]
+        for row in db.execute(
+            """select distinct created_by from invoice_version
+        where invoice_id=? and version between 2 and ? order by created_by""",
+            sub,
+        )
+    ]
+    if approval.get("basis_id"):
+        bundle = json.loads(
+            db.execute(
+                "select bundle from authorization_basis where basis_id=?",
+                (approval["basis_id"],),
+            ).fetchone()[0]
+        )
+        editors = sorted(set(editors).union(bundle["editors"]))
+    people = [d["actor_id"] for d in decisions]
+    approval["editors"] = editors
+    approval["segregation"] = (
+        "failed"
+        if len(set(people)) != len(people) or set(people).intersection(editors)
+        else "pending"
+        if approval["state"].startswith("WAIT_")
+        else "passed"
+        if people
+        else "inapplicable"
+    )
+    payment.update(pick(report.get("verified", {}).get("payee") or {}, "payee_id suffix"))
+    payment["history"] = []
+    start = None
+    for at, raw in db.execute(
+        """select recorded_at,json_extract(facts,'$.last_observation') from audit_event join snapshot on after_ref=ref where audit_event.invoice_id=? and audit_event.version=? and event_id<=? order by event_id""",
+        (*sub, event["event_id"]),
+    ):
+        start = start or at
+        if raw:
+            row = pick(json.loads(raw), "observed_at source outcome state retry_at")
+            if not payment["history"] or row != payment["history"][-1]:
+                payment["history"].append(row)
+    processing["elapsed_seconds"] = (
+        datetime.fromisoformat(event["recorded_at"]) - datetime.fromisoformat(start)
+    ).total_seconds()
+    processing["human_interventions"] = db.execute(
+        """select count(*) from audit_event
+        where invoice_id=? and version=? and event_id<=? and action in
+        ('verification','response','exception_request','exception_review','clear_security','comment_invoice','edit_amount','decide')""",
+        (*sub, event["event_id"]),
+    ).fetchone()[0]
+    calls = processing["attempts"]
+    processing["agents"] = {}
+    for role in sorted({a["role"] for a in calls}):
+        group = [a for a in calls if a["role"] == role]
+        processing["agents"][role] = dict(
+            calls=len(group),
+            fee_usd=format(sum(Decimal(a["fee_usd"]) for a in group), "f")
+            if all(a["fee_usd"] is not None for a in group)
+            else None,
+        )
+    processing["ai_ms"] = (
+        sum(a["latency_ms"] for a in calls)
+        if calls and all(a["latency_ms"] is not None for a in calls)
+        else None
     )

@@ -40,7 +40,7 @@ for(const viewer of document.querySelectorAll(".viewer")){
     locationText.textContent=labels[loc.kind];
     if(row.locator.kind==="PDF"){
       if(!row.id||!row.box){locationText.textContent="Page locator unavailable";return}
-      const img=new Image();img.src="/api/v1/evidence/"+row.id+"?image=true";
+      const img=new Image();img.src=row.preview?row.preview+"&image=true":"/api/v1/evidence/"+row.id+"?image=true";
       try{await img.decode()}catch{locationText.textContent="Page unavailable";return}
       if(row!==selected)return;
       image=img;zoom=1;turns=0;paint();source.scrollTop=0;
@@ -93,7 +93,10 @@ document.addEventListener("submit",async event=>{
     const saved=await result.json();
     if(!next){window.location.assign(saved.version?link({invoice_id:form.dataset.id,version:saved.version}):url);return}
     const record=document.createElement("a");record.href=url;record.textContent="Decision recorded · Event "+saved.event_id;
-    statusLine.replaceChildren(record);statusLine.scrollIntoView();
+    const receipt=document.createElement("a");
+    receipt.href=url+"/receipt?as_of_event_id="+saved.event_id;
+    receipt.textContent="Open recorded receipt";
+    statusLine.replaceChildren(record," · ",receipt);statusLine.scrollIntoView();
     form.remove();
     const queue=await fetch("/api/v1/approvals");
     if(!queue.ok)throw Error();

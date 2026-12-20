@@ -88,8 +88,11 @@ def save(app, r):
 
 def output(app, r, **extra):
     ref = save(app, r)
+    from hashlib import sha256
+
+    digest = sha256((app.app.root / "receipts" / Path(ref).name).read_bytes()).hexdigest()
     return dict(
-        **r.overview,
+        **{key: value for key, value in r.overview.items() if key != "supplier"},
         **pick(
             r.review,
             "critique review_complete initial final discrepancy payment_allowed transport_test",
@@ -112,6 +115,7 @@ def output(app, r, **extra):
         payment_status=r.payment["state"],
         run_id=r.run_id,
         receipt_ref=ref,
+        receipt_sha256=digest,
         receipt_id=r.receipt_id,
         event_id=r.cutoff,
         workspace_id=r.workspace_id,

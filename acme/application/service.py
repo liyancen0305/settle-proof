@@ -531,6 +531,9 @@ class Service:
         cid = opaque()
         try:
             actor = self._sessions.get(principal)
+            # Independent review has no paired, locked disclosure flow yet.
+            if self.app.settings.profile == "pilot":
+                return error("DENIED", cid)
             if isinstance(filters, dict) and filters.get("kind") in (
                 "verification",
                 "evidence",
@@ -565,8 +568,8 @@ class Service:
                 except MissingSource:
                     return error("SOURCE_MISSING", cid)
             selection = None
-            if isinstance(filters, dict) and filters.get("kind") == "receipt":
-                from acme.projections.receipt import Selection, build
+            if isinstance(filters, dict) and filters.get("kind") in ("receipt", "receipt_view"):
+                from acme.projections.receipt import MissingPin, Selection, build
 
                 selection = Selection.model_validate(filters)
                 filters = selection.model_dump(exclude={"kind", "run_id"})
@@ -588,7 +591,17 @@ class Service:
                     if not event:
                         return error("MISSING", cid)
                     result = project(db, actor, now, *event)
-                    return build(db, self, actor, result, selection) if selection else result
+                    if not selection:
+                        return result
+                    if selection.kind == "receipt_view":
+                        if self.app.settings.profile not in ("demo", "scenario"):
+                            return error("DENIED", cid)
+                        if selection.cutoff is not None and selection.cutoff != result.event_id:
+                            return error("MISSING", cid)
+                    try:
+                        return build(db, self, actor, result, selection)
+                    except MissingPin:
+                        return error("MISSING", cid)
             with self.stores.write() as db:
                 return self._deny(db, actor, cid)
         except (TypeError, ValueError):

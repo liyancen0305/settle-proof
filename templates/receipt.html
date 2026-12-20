@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="receipt">
+<header><h1 id="title">Decision Receipt</h1><a href="/api/v1{{ link }}">JSON</a></header>
+<p>{{ 'Historical' if o.historical else 'Current' }} · Version {{ o.version }} · Event {{ r.cutoff }} · {{ r.timestamp }} · {{ r.mode|title }} · {{ r.provenance.origin }} · Synthetic actors</p>
+<article><h2>Invoice Overview</h2>
+<strong>{{ money(o.amount_minor) }} · {{ o.supplier or 'Supplier unverified' }}</strong>
+<p>{{ o.business_number or 'Invoice' }} · {{ o.invoice_id }}</p>
+<p>Issued {{ o.issue_date or 'unknown' }} · Due {{ o.due_date or 'unknown' }} · Scheduled {{ p.target_date or '—' }}</p>
+<div class="states"><b>Approval Status · {{ a.state or 'Withheld' }}</b><b>Payment Status · {{ p.state }}</b></div>
+{% if o.reason_codes %}<p class="finding">{{ o.reason_codes|join(' · ') }} · {{ o.owner or '—' }} · {{ o.next_action }}</p>{% endif %}</article>
+{% macro field(row) %}
+<p class="reading"><span><b>{{ row.name }}</b> · Original {{ row.value }}
+{% if row.name=='total' and h.discrepancy %} · Draft {{ money(h.discrepancy.before) }} → Verified {{ money(h.discrepancy.after) }} · Amount mismatch{% endif %}
+{% if row.name=='total' and o.version>1 %} · Current {{ money(o.amount_minor) }} ({{ o.state }}){% endif %}
+{{ row.issues|join(' · ') }}</span><button data-preview="{{ preview(row) }}">Evidence</button></p>
+{% endmacro %}
+<article><h2>Extraction &amp; Evidence</h2>
+{% if visible %}
+{% for row in r.source.fields if row.primary %}{{ field(row) }}{% else %}No key fields located.{% endfor %}
+<details><summary>Other fields and line items</summary>{% for row in r.source.fields if not row.primary %}{{ field(row) }}{% else %}None recorded{% endfor %}</details>
+<dialog aria-labelledby="evidence-label"><form method="dialog"><button>Close</button></form><h3 id="evidence-label">Source evidence</h3>
+<div class="viewer"><div class="original" tabindex="-1"><a href="#" class="back">Return to field</a>
+<div class="imagePane" hidden><button class="zoom">Zoom</button><button class="rotate">Rotate</button><div class="paper"><canvas aria-label="Highlighted source"></canvas></div></div>
+<p class="location"></p><div class="fragment"></div></div><button class="locate" hidden></button></div></dialog>
+<script defer src="/static/review.js"></script><script defer src="/static/receipt.js"></script>
+{% else %}Withheld{% endif %}</article>
+<article><h2>Validation Summary</h2>
+{% if visible %}
+{% for status,count in v.totals.items() %}{{ status }} {{ count }} {% else %}Not reached{% endfor %}
+{% for x in v.overrides %}<p class="finding">Override Approved · {{ x.code }} · {{ x.reviewer }} · {{ x.at }} · {{ x.reason }} · Finding {{ x.finding }} · Evidence {{ x.evidence }}</p>{% endfor %}
+{% for c in v.checks if c.status!='PASS' %}
+<details class="issue"><summary>{{ c.code }} · {{ c.status }} · {{ c.severity }}{% if c.line %} · Line {{ c.line }}{% endif %}{% if c.requested is defined %} · {{ c.item }} requested {{ c.requested }} / available {{ c.available if c.available!=none else 'unknown' }}{% endif %}</summary>
+Original blocking flag {{ c.blocking }} · {{ c.cause or c.code }} · Waiting party {{ v.waiting_party or c.next_actor or '—' }} · {{ o.next_action }}</details>{% endfor %}
+{% else %}Withheld{% endif %}</article>
+<article><h2>AI Review &amp; Self-Correction</h2>
+{% if visible %}
+<p>{{ {'confirmed':'Agreement confirmed','NOT_REACHED':'Never reached'}.get(h.critique, 'Unresolved · ' ~ h.critique) }} · {{ h.reason or 'No stop recorded' }} · {{ h.corrections if h.corrections is number else "N/A" }} corrections</p>
+<details><summary>Recommendations and corrections</summary>
+{% for label,x in [('Initial',h.initial),('Final',h.final)] %}
+{% if x %}<p>{{ label }} · {{ x.action }} · L{{ x.level }} · {{ money(x.amount_minor) }} · Pass {{ x.pass_number }} · Evidence {{ x.evidence|join(', ') }}</p>{% endif %}
+{% if loop.first and h.discrepancy %}<p>Independent AI Reviewer challenge · Draft {{ money(h.discrepancy.before) }} → Verified {{ money(h.discrepancy.after) }} · Source read {{ h.discrepancy.source_read_id }}. Only the verified amount sets the required tier.</p>{% endif %}
+{% endfor %}</details>
+<details id="history"><summary>View AI Decision History</summary>
+<p>Version {{ o.version }} · Run {{ r.run_id or 'not started' }} · {{ r.mode }} · Enforced route {% if a.effective %}L{{ a.effective }}{% endif %} {{ a.state }} {{ a.reasons|join(' · ') }} · {{ o.disposition }}</p>
+{% for s in h.steps %}<p>{{ s.at }} · Pass {{ s.pass_number }} · {{ s.stage }} · {{ s.reason or '' }}
+{% if s.correction %}{{ money(s.correction.before) }} → {{ money(s.correction.after) }} · Source read {{ s.correction.source_read_id }}{% endif %}
+{% if s.advice %}{{ s.advice.action or s.advice.disposition }} {{ s.advice.reason_code }} {{ s.advice.evidence|join(', ') }}{% endif %}
+{% if s.proposal and s.proposal.amount_minor is number %}{{ money(s.proposal.amount_minor) }} · L{{ s.proposal.level }}{% endif %}
+{% if s.tool %}{{ s.tool.name }} {{ s.tool.status }} · {{ s.tool.reference or s.tool.id }} {{ s.tool.result.locator_id }} {{ s.tool.result.snapshot }} · {{ s.tool.duration_ns }} ns{% endif %}</p>{% else %}Never reached{% endfor %}
+<a href="{{ link }}#costs">Token usage and fee basis</a></details>
+{% else %}Withheld{% endif %}</article>
+<article><h2>Approval &amp; Authorization</h2>
+{% if visible %}
+{% if a.effective %}<b>Required L{{ a.effective }}</b> · {{ a.reasons|join(' · ') }} · {{ a.policy }} · {{ a.obligations|join(' then ') }}{% if a.sampled is defined %} · Sampled {{ a.sampled }} (draw {{ a.draw }}, rate {{ a.rate }} per 10,000){% endif %}{% endif %}
+<p>{{ a.state }} · {{ a.owner or o.next_action }}{% if a.state=='AUTO_APPROVED' %} · {{ a.automation_scope }}{% endif %}</p>
+{% for d in a.decisions %}<p>{{ d.step }} · Staff ID {{ d.actor_id }} · {{ d.outcome }} · {{ d.recorded_at }} · {{ d.reason }} {{ d.requested or '' }}</p>{% endfor %}
+{% for note in a.notes %}<p>{{ note.action }} · {{ note.actor_id }} · {{ note.recorded_at }} · {{ note.reason }}</p>{% endfor %}
+Segregation {{ a.segregation }} · Editors {{ a.editors|join(', ') or 'none recorded' }}
+{% else %}Withheld{% endif %}</article>
+<article><h2>Payment Summary</h2>
+<b>Simulated Payment · {{ p.state }}</b>
+{% if visible %}
+<p>{{ p.payment_id or 'No payment ID' }} · Payee {{ p.payee_id or 'unverified' }} {% if p.suffix %}ending {{ p.suffix }}{% endif %} · {{ money(o.amount_minor) }} {{ o.currency or '' }}</p>
+<p>Due {{ o.due_date or 'unknown' }} · Scheduled {{ p.target_date or '—' }} · Actual {{ p.last_observation.settled_at if p.state=='PAID' else '—' }} · Transaction {{ p.bank_reference or '—' }}</p>
+<details><summary>Attempts {{ p.attempts|default('N/A') }} · Failures and schedule history</summary>
+{{ p.payment_owner or o.owner or '—' }} · {{ o.next_action }}
+{% for x in p.history %}<p>{{ x.observed_at }} · {{ x.source }} · {{ x.outcome }} · Retry {{ x.retry_at or '—' }}</p>{% endfor %}
+<p>No schedule changes recorded.</p></details>{% endif %}</article>
+<article><h2>Processing Summary</h2>
+{% if visible %}
+<p>AI Inference Cost · {{ m.provider_cost_usd or m.cost_reason }} · AI processing time {{ (m.ai_ms|string ~ ' ms') if m.ai_ms!=none else 'unknown' }}</p>
+<p>End-to-end elapsed time {{ m.elapsed_seconds }} s · Human interventions {{ m.human_interventions }} (verification, edits, comments and decisions)</p>
+<details id="costs"><summary>Costs by agent and tokens</summary>
+{{ r.mode }} · {{ r.provenance.policy }} · {{ m.provider_calls }} provider calls
+{% for role,group in m.agents.items() %}<p>{{ role }} · {{ group.calls }} calls · USD {{ group.fee_usd or 'unknown' }}</p>{% endfor %}
+{% for t in m.attempts %}<p>{{ t.role }} · Attempt {{ t.attempt }} · {{ t.input_tokens if t.input_tokens!=none else "unknown" }} in / {{ t.output_tokens if t.output_tokens!=none else "unknown" }} out · USD {{ t.fee_usd or 'unknown' }} · {{ t.fee_source }} {{ t.rates or '' }}</p>{% else %} · Tokens N/A{% endfor %}</details>
+{% else %}Withheld{% endif %}</article>
+</div>
+{% endblock %}
