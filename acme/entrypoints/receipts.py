@@ -10,6 +10,21 @@ from acme.entrypoints.web import Problem, checked, templates
 def install(app, service, describe):
     path = "/invoices/{invoice}/versions/{version}/receipt"
 
+    @app.get("/invoices/{invoice}/latest-receipt")
+    def latest(request: Request, invoice: str):
+        from fastapi.responses import RedirectResponse
+
+        session = app.state.session(request)
+        row = checked(
+            service.query(
+                session.principal, "workspace", dict(kind="detail", invoice_id=invoice)
+            )
+        )
+        return RedirectResponse(
+            f"/invoices/{invoice}/versions/{row['version']}/receipt?as_of_event_id={row['cutoff']}",
+            303,
+        )
+
     @app.get(path)
     @app.get("/api/v1" + path)
     def receipt(

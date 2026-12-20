@@ -88,8 +88,10 @@ def dashboard(result, histories, rows, cohort, zone, calendar_ready):
                 else None,
             }
     elif role == "IT":
+        jobs = stats.get("current_jobs", {})
+        done = jobs.get("DONE", 0)
         cards = {
-            "Processing success": "No terminal series",
+            "Processing success": ratio(done, done + jobs.get("DEAD_LETTER", 0)),
             "AI cost / invoice": usd(stats["fees_per_accepted_usd"])
             if stats["distinct_calls"]
             else "No calls",
@@ -98,6 +100,10 @@ def dashboard(result, histories, rows, cohort, zone, calendar_ready):
             "Exhausted jobs": stats["dlq"],
         }
         series = {
+            "Daily known spend · USD": {k: v["known_usd"] for k, v in stats["daily"].items()},
+            "Daily tokens · complete days": {
+                k: v["tokens"] for k, v in stats["daily"].items() if v["tokens"] is not None
+            },
             "Known fees by agent · USD": stats["agent_known_usd"],
             "Calls by condition": {
                 "Retries": stats["retries"],

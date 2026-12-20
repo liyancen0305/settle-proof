@@ -28,6 +28,7 @@ class Query(BaseModel):
     number: str | None = Field(None, max_length=96)
     supplier: str | None = Field(None, max_length=96)
     actor_type: Literal["Human", "AI", "System"] | None = None
+    timeline: bool = False
     category: (
         Literal[
             "Manual Overrides", "Invoice Corrections", "Policy Changes", "Rejected Approvals"
@@ -329,7 +330,9 @@ def browse(s, actor, scope, filters, cid):
                 if q.category and category != q.category:
                     continue
                 events.append(dict(e) | dict(actor_type=actor_type, category=category))
-            events.sort(key=lambda e: (e["recorded_at"], e["event_id"]), reverse=True)
+            if q.timeline and not q.invoice_id:
+                raise ValueError
+            events.sort(key=lambda e: (e["recorded_at"], e["event_id"]), reverse=not q.timeline)
             cutoff = max((e["event_id"] for e in events), default=0)
             params = q.model_dump(
                 mode="json", exclude_none=True, exclude={"kind", "download", "cursor", "limit"}

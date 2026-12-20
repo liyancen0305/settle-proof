@@ -72,6 +72,7 @@ def install(app, service):
                     "number",
                     "supplier",
                     "actor_type",
+                    "timeline",
                     "category",
                 },
             )

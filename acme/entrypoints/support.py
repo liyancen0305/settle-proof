@@ -62,6 +62,7 @@ def install(app, s, describe, actors):
             "supplier",
             "category",
             "actor_type",
+            "timeline",
             "invoice_id",
             "version",
             "action",

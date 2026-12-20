@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 from acme.application.approval import Decide, EditAmount
 from acme.application.controls import Change, Review
+from acme.application.finance import FinanceEntry, WorkEntry
 from acme.application.intake import Upload
 from acme.application.operations import TaskEvent
 from acme.application.synchronous import drain, receipt, require
@@ -194,6 +195,42 @@ def example(s, number, vendor, amount, due, kind):
         s.bank = bank
 
 
+def costs(s, number, kind):
+    """Synthetic activity logs only. No elapsed time is converted to labor."""
+    with s.stores.connect() as db:
+        invoice, version, revision = db.execute(
+            """select i.invoice_id,i.current_version,i.row_version
+            from invoice i join invoice_version v on i.invoice_id=v.invoice_id and i.current_version=v.version
+            where v.invoice_number=?""",
+            (number,),
+        ).fetchone()
+    for label in ("work", "infra"):
+        key = number + "-" + label
+        fields = dict(
+            source_id=key,
+            invoice_id=invoice,
+            version=version,
+            approved=True,
+            verifier="auditor",
+            evidence_id=key + "-log",
+            service_date=s.app.clock.today(),
+        )
+        cmd = (
+            FinanceEntry(
+                **fields, kind="infrastructure", amount_minor=8, transaction=key + "-allocation"
+            )
+            if label == "infra"
+            else WorkEntry(
+                **fields,
+                minutes={"edit": 9, "blocked": 5, "reject": 4, "vp": 3, "high": 6}.get(kind, 0),
+                role="AP",
+                hourly_minor=3000,
+                rework=kind == "edit",
+            )
+        )
+        require(s.execute(s.fixture("manager"), cmd, revision, key))
+
+
 def populate(s, profile, root):
     clock = s.app.clock
     if profile == "payments":
@@ -212,7 +249,7 @@ def populate(s, profile, root):
                 "edit",
                 "hold",
                 "late",
-                "paid",
+                "high",
                 "paid",
                 "paid",
                 "paid",
@@ -231,7 +268,7 @@ def populate(s, profile, root):
                 )[n - 99]
             if kind == "late" and (days < 2 or (n + 1) * 89 // 107 == n * 89 // 107):
                 kind = "paid"
-            if kind in ("paid", "late", "edit") and not workday:
+            if kind in ("paid", "late", "edit", "high") and not workday:
                 kind = "ap"
             specs.append(
                 (
@@ -265,12 +302,14 @@ def populate(s, profile, root):
         vendor = VENDORS[n % len(VENDORS)] if kind != "blocked" else "Unlisted Parts"
         amount = (
             15001
-            if kind == "vp"
+            if kind in ("vp", "high")
             else 1101
             if kind in ("ap", "reject", "edit", "unknown", "late")
             else 301
         ) + n * 3
         example(s, number, vendor, amount, clock.today() + timedelta(days=offset), kind)
+        if profile == "history":
+            costs(s, number, kind)
         marker.touch()
         if n % 10 == 0:
             print(f"Prepared {n + 1}/{len(specs)} synthetic cases", flush=True)

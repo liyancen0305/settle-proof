@@ -185,7 +185,36 @@ def spend(db, histories, ids, start, end, zone, cutoff, global_access, evidence)
             "select invoice_id from work where state='DEAD_LETTER' and event_id<=?", (cutoff,)
         )
     )
+    daily = defaultdict(list)
+    agents = defaultdict(list)
+    for call in calls:
+        daily[dates[call["event_id"]].astimezone(zone).date().isoformat()].append(call)
+        agents[call["role"] or "Unattributed"].append(call)
+
+    def measure(group):
+        known_tokens = [
+            c["input_tokens"] + c["output_tokens"]
+            for c in group
+            if c["input_tokens"] is not None and c["output_tokens"] is not None
+        ]
+        durations = [c["latency_ms"] for c in group if c["latency_ms"] is not None]
+        billed = [c for c in group if c["fee_usd"] is not None]
+        return dict(
+            calls=len(group),
+            known_usd=str(fees(group)),
+            priced=len(billed),
+            mean_usd=str(fees(group) / len(billed)) if billed else None,
+            tokens=sum(known_tokens) if len(known_tokens) == len(group) else None,
+            mean_tokens=sum(known_tokens) / len(known_tokens) if known_tokens else None,
+            token_coverage=len(known_tokens),
+            p95_ms=p95(durations),
+            observed_latencies=len(durations),
+            failed=sum(c.get("status") not in ("Success", "Pending", None) for c in group),
+        )
+
     return dict(
+        daily={day: measure(group) for day, group in sorted(daily.items())},
+        agents={name: measure(group) for name, group in sorted(agents.items())},
         intake_failures=db.execute(
             """select count(*) from upload_attempt u join snapshot s on s.ref=u.result_ref where u.recorded_at between ? and ? and json_extract(s.facts,'$.intake_outcome')='FAILED' and json_extract(s.facts,'$.event_id')<=?""",
             (start.isoformat(), end.isoformat(), cutoff),

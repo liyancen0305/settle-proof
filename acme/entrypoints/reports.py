@@ -90,7 +90,7 @@ def report_pdf(name, data):
             f"{data['total']} authorized events   |   {data['zone']}   |   Chronological", True
         )
         line("Internal identifiers masked. Use the historical receipt for authorized evidence.")
-        for event in reversed(data["events"]):
+        for event in sorted(data["events"], key=lambda e: (e["recorded_at"], e["event_id"])):
             inv = event["invoice_id"]
             label = f"Invoice ...{inv[-5:]} v{event['version']}" if inv else "Workspace"
             line(

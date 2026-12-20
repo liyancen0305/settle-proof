@@ -553,6 +553,21 @@ def report(s, actor, scope, filters, cid):
                     evidence,
                 )
             )
+            if role == "IT" and not q.as_of and not q.end and "cutoff" not in filters:
+                # Job state is mutable. Never populate a historical chart with today's state.
+                jobs = Counter(
+                    state
+                    for i, state in db.execute(
+                        """
+                    select w.invoice_id,w.state from work w join audit_event a using(event_id)
+                    where w.stage='agent_turn' and w.state in ('DONE','DEAD_LETTER') and a.recorded_at>=? and a.recorded_at<=?
+                    and w.event_id<=?""",
+                        (start.isoformat(), limit.isoformat(), cutoff),
+                    )
+                    if i in histories
+                )
+                if jobs:
+                    result["operations"]["current_jobs"] = dict(jobs)
             from acme.projections.dashboard import dashboard
 
             dashboard(
