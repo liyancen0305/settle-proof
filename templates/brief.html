@@ -1,5 +1,6 @@
 {% if brief.kind=='brief' %}
 <h2>Monday Morning Brief</h2>
+{% if brief.export_params %}<a href="/exports/executive.csv?{{ brief.export_params|urlencode }}">Download executive CSV</a>{% endif %}
 <form method="get" action="/"><label>Week containing<input name="week" type="date" required value="{{ brief.local_start }}"></label><button>Show week</button></form>
 {% endif %}
 <p>{{ brief.period }} · {% if brief.kind=='brief' %}{{ brief.local_start }} to {{ brief.local_end }}{% else %}{{ brief.start }} to {{ brief.end_exclusive }}{% endif %} (end exclusive) · {{ brief.zone }}<br>As of {{ brief.as_of }} · Event {{ brief.cutoff }} · {{ brief.provenance }} · {{ brief.policies|join(", ") }}</p>
@@ -37,3 +38,4 @@ Due {{ d.due or 'N/A' }} · Planned {{ d.plan or 'N/A' }} · Settled {{ d.actual
 {% else %}<p>No invoices in this view.</p>{% endfor %}
 {% if brief.next_cursor %}<a href="{{ request.url.include_query_params(cursor=brief.next_cursor,cutoff=brief.cutoff,as_of=brief.report_at) }}">More receipts</a>{% endif %}
 {% endif %}
+{% if brief.trend %}{% include "trend.html" %}{% endif %}

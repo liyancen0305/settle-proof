@@ -61,6 +61,10 @@ class Settings:
     business_calendar: bool = False
     zone: str = "America/Chicago"
     holidays: tuple[str, ...] = ()
+    ranking: bool = True
+    warnings: bool = True
+    trends: bool = True
+    exports: bool = True
     revision: str = field(default="demo-config-v1", init=False)
     policy: DemoPolicy = field(default=DemoPolicy(), init=False)
 

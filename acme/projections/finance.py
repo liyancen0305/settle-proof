@@ -20,6 +20,7 @@ from acme.domain.economics import Scenario, cost
 class Window(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: Literal["brief", "metrics"]
+    download: bool = False
     as_of: datetime | None = None
     week: date | None = None
     measure: str | None = Field(None, max_length=20)
@@ -214,6 +215,30 @@ def cash(rows, start, end, asof, zone):
     ), list(details.values())
 
 
+def trend(rows, start, asof, zone):
+    periods = []
+    for n in range(3, -1, -1):
+        first = start.astimezone(zone).date() - timedelta(weeks=n)
+        left, right = week_bounds(first, zone)
+        summary, _ = cash(rows, left, right, asof, zone)
+        obs = summary["on_time"]
+        periods.append(
+            dict(
+                week=first.isoformat(),
+                complete=right <= asof + timedelta(microseconds=1),
+                **obs,
+            )
+        )
+    eligible = sum(p["matured"] for p in periods)
+    hits = sum(p["on_time"] for p in periods)
+    return dict(
+        periods=periods,
+        on_time=hits,
+        matured=eligible,
+        rate=hits / eligible if eligible else None,
+    )
+
+
 def economics(ids, entries, calls):
     replaced = {e.get("replaces") for e in entries}
     work = [
@@ -306,6 +331,16 @@ def report(s, actor, scope, filters, cid):
         if q.kind == "brief" and not finance:
             return error("DENIED", cid)
         if role == "Auditor" and not allowed(db, actor, "audit", "*", now):
+            return error("DENIED", cid)
+        export = (
+            finance
+            and q.kind == "brief"
+            and s.app.settings.exports
+            and allowed(db, actor, "export_executive", "*", now)
+        )
+        if q.download and (
+            not export or q.as_of is None or not q.week or "cutoff" not in filters
+        ):
             return error("DENIED", cid)
         limit = min(instant, end - timedelta(microseconds=1))
         histories = defaultdict(list)
@@ -461,6 +496,14 @@ def report(s, actor, scope, filters, cid):
                 {c["rates"]["effective"] for c in calls if c.get("rates")}
             )
             result.update(summary, cost=processed)
+            if export:
+                result["export_params"] = dict(
+                    week=result["local_start"], as_of=result["report_at"], cutoff=cutoff
+                )
+                if q.bucket:
+                    result["export_params"]["bucket"] = q.bucket
+            if s.app.settings.trends and q.kind == "brief":
+                result["trend"] = trend(rows, start, limit, zone)
         if q.kind == "metrics":
             from acme.projections.metrics import filter_measures, metrics
 

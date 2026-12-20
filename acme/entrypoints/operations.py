@@ -212,6 +212,10 @@ def install(app, service, describe, actors):
         if len(params) != len(request.query_params.multi_items()) or set(params) - {
             "search",
             "priority",
+            "warning",
+            "sort",
+            "limit",
+            "cursor",
             "owner",
             "status",
         }:

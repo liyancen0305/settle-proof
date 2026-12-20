@@ -6,6 +6,10 @@ from acme.entrypoints.web import Problem, mutation, query, templates
 
 
 def install(app, service, describe, actors):
+    from acme.entrypoints import exports
+
+    exports.install(app, service)
+
     def render(request, current, name, **data):
         return templates.TemplateResponse(
             request=request,

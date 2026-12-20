@@ -2,7 +2,7 @@
 {% macro keys(rev) %}<input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="command_id" value="{{ new_key() }}"><input type="hidden" name="revision" value="{{ rev }}"><label>Reason<input name="reason" required maxlength="300"></label>{% endmacro %}
 {% block content %}
 <h1 id="title">Settings</h1>
-{% set labels=dict(l1_ceiling='L1 ceiling · USD cents',l2_ceiling='VP threshold · USD cents',sample_rate='Sampling · basis points',buffer_days='Global buffer · business days',risk='Risk floor · level',exception_floor='Exception floor · level',pilot='Pilot stage',cohort='Supplier ID',soft='Soft limit · tokens per invoice',sla_hours='IT response SLA · hours',hard='Hard limit · tokens per invoice') %}
+{% set labels=dict(l1_ceiling='L1 ceiling · USD cents',l2_ceiling='VP threshold · USD cents',sample_rate='Sampling · basis points',buffer_days='Global buffer · business days',risk='Risk floor · level',exception_floor='Exception floor · level',pilot='Pilot stage',cohort='Supplier ID',soft='Soft limit · tokens per invoice',sla_hours='Service target · hours',hard='Hard limit · tokens per invoice') %}
 {% for area,section in d.items() %}
 <h2>{{ 'Emergency controls' if area=='operate' else area|capitalize ~ ' configuration' }}</h2>
 <p>Effective revision {{ section.revision }}</p>

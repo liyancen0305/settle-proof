@@ -1,0 +1,9 @@
+<section>
+<h2>On-time payments by due week</h2>
+<p>Four local weeks through the selected week · {{ brief.zone }} · Event {{ brief.cutoff }} · {{ brief.provenance }}. Excluded counts include obligations outside each matured cohort. Fewer than five observations is sparse (demo).</p>
+<table tabindex="0"><caption>Settled by due date / known matured outcomes · {{ brief.trend.on_time }}/{{ brief.trend.matured }} overall · {{ '%.1f%%'|format(100*brief.trend.rate) if brief.trend.matured else 'N/A' }}</caption>
+<thead><tr><th>Monday</th><th>On time</th><th>Excluded</th><th>Rate</th><th>Coverage</th></tr></thead>
+<tbody>{% for p in brief.trend.periods %}<tr><th scope="row">{{ p.week }}</th><td>{{ p.on_time }}/{{ p.matured }}</td><td>{{ p.excluded }}</td>
+<td>{% if p.matured %}<meter aria-label="{{ p.week }} on time" min="0" max="{{ p.matured }}" value="{{ p.on_time }}"></meter> {{ '%.1f%%'|format(100*p.rate) }}{% else %}N/A{% endif %}</td>
+<td>{{ 'Complete' if p.complete else 'Incomplete' }} · {{ 'No eligible outcomes' if not p.matured else 'Sparse' if p.matured<5 else 'Observed' }}</td></tr>{% endfor %}</tbody></table>
+</section>

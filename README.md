@@ -225,3 +225,11 @@ Each invocation prints its generation, manifest fingerprint and archive path. Th
 In the local demo, switch to **CFO** and select a date in **Monday Morning Brief**. Choose a cash category to see the supporting invoices, then open a Decision Receipt. The weekly total includes its settled portion. The 7-day outlook is part of the 30-day outlook. Do not add these figures together.
 
 **Metrics** defaults to 30 rolling days. AP can compare tasks with unique invoices, VP can check waits, IT can reconcile attempts and fees, and auditors can inspect evidence coverage. **Business Simulator** takes private assumptions for one horizon. For example, enter 12 months, 200000 of duplicate losses, 40 percent reduction and 60000 of implementation expense. The hypothetical net benefit is USD 20,000. [Report definitions](docs/implementation-notes.md#s20-cash-and-processing-cost) and [redacted examples](examples/finance.md) describe exclusions and missing evidence.
+
+### Optional queue and reporting tools
+
+Open **Tasks** as editor. Sort by effective or assigned priority. The priority filter always uses the assigned value. Security and unconfirmed transfers come first in the effective order. A missing plan leaves the original priority in place for routine work. To try warnings, use the synthetic IT account in **Settings** to set **Service target** to a positive number of hours. Return as editor, filter by **Warning** and follow the labeled link. Logging contact or transferring ownership keeps the original timer.
+
+On CFO Home the four-week on-time table uses a common cutoff. An empty week shows N/A. **Download executive CSV** gives the selected brief's aggregate figures. On **Audit Trail**, **Download audit CSV** includes all visible events matching the filters across pages. Both downloads stay local. Reopening a link checks the current user's access again.
+
+The demo enables four independent settings. See [F59 configuration and export columns](docs/implementation-notes.md#s21-queue-and-reporting-options) and [redacted observations](examples/reporting.md).

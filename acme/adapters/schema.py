@@ -447,3 +447,11 @@ create table task_transition(
 create unique index synthetic_source on audit_event(subject) where entity='synthetic_finance';
 """
 REPORTING += prohibit("task_transition", "update") + prohibit("task_transition", "delete")
+
+EXPORTS = """
+insert into grant_record
+select lower(hex(randomblob(16))),1,actor_id,
+case actor_id when 'cfo' then 'export_executive' else 'export_audit' end,
+'*','0001-01-01T00:00:00+00:00',null
+from actor where actor_id in ('cfo','auditor');
+"""

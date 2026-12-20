@@ -16,6 +16,10 @@ class Browse(Record):
     search: str = Field(default="", max_length=96)
     owner: str = Field(default="", max_length=96)
     priority: Literal["", "High", "Normal"] = ""
+    sort: Literal["effective", "assigned"] = "effective"
+    warning: Literal["", "Approaching", "Breached", "Overdue invoice"] = ""
+    cursor: int = Field(0, ge=0, strict=False)
+    limit: int | None = Field(None, ge=1, le=100, strict=False)
     status: Literal["", "Open", "Closed"] = ""
 
 
@@ -161,6 +165,17 @@ def item_view(db, s, actor, now, row, detail=False):
 
 
 def queue(db, actor, now, q, scope, service):
+    from acme.projections import deadlines
+
+    settings = service.app.settings
+    tasks = q.kind == "tasks"
+    if q.warning and not (tasks and settings.warnings):
+        raise ValueError
+    config = (
+        deadlines.context(db, settings)
+        if tasks and (settings.ranking or settings.warnings)
+        else None
+    )
     rows = []
     for t in db.execute("select * from task"):
         i = t["subject"]
@@ -241,6 +256,10 @@ def queue(db, actor, now, q, scope, service):
                 )
             if decision := approval.latest(db, (i, t["version"])):
                 r["reasons"] = json.loads(decision["bundle"])["route"]["reasons"]
+        if config:
+            deadlines.annotate(db, r, now, config, settings)
+            if q.warning and q.warning not in r.get("alerts", []):
+                continue
         r["history"] = [
             json.loads(x[0])
             for x in db.execute(
@@ -255,9 +274,22 @@ def queue(db, actor, now, q, scope, service):
                 rows.append(r | dict(notice_id=n["id"], seen=n["seen"], event=n["event"]))
         else:
             rows.append(r)
-    rows.sort(key=lambda r: (r["priority"], r["deadline"] or "9999", r["task_id"]))
+    order = {"Urgent": 0, "High": 1, "Normal": 2}
+
+    def sort_key(row):
+        priority, deadline = row["priority"], row["deadline"]
+        if q.sort == "effective" and "effective_priority" in row:
+            priority = row["effective_priority"]
+            deadline = row.get("latest_start") or deadline
+        return order[priority], deadline or "9999", row["task_id"]
+
+    rows.sort(key=sort_key)
+    stop = q.cursor + q.limit if q.limit else len(rows)
     return dict(
-        items=rows,
+        ranking=tasks and settings.ranking,
+        warnings=tasks and settings.warnings,
+        next_cursor=stop if stop < len(rows) else None,
+        items=rows[q.cursor : stop] if scope == "workspace" else rows,
         total=len(rows),
         open=sum(r["status"] == "Open" for r in rows),
         invoices=len({r["invoice_id"] for r in rows if r["invoice_id"]}),

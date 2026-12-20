@@ -70,16 +70,24 @@ Next action ·
 {% if object_id %}<a href="/tasks?{{ filters|urlencode }}">Back to tasks</a>
 {% elif kind=='tasks' %}
 <form class="search"><label>Supplier or invoice<input name="search" value="{{ filters.search }}"></label><label>Owner<input name="owner" value="{{ filters.owner }}"></label>
+{% if data.ranking %}<label>Sort by<select name="sort"><option value="effective">Effective priority</option><option value="assigned" {% if filters.sort=='assigned' %}selected{% endif %}>Assigned priority</option></select></label>{% endif %}
+{% if data.warnings %}<label>Warning<select name="warning"><option value="">All</option>{% for value in ['Approaching','Breached','Overdue invoice'] %}<option {% if filters.warning==value %}selected{% endif %}>{{ value }}</option>{% endfor %}</select></label>{% endif %}
 {% for field,values in [('priority',['High','Normal']),('status',['Open','Closed'])] %}
-<label>{{ field|title }}<select name="{{ field }}"><option value="">All</option>{% for value in values %}<option {% if filters[field]==value %}selected{% endif %}>{{ value }}</option>{% endfor %}</select></label>{% endfor %}<button>Filter</button></form>
+<label>{% if field=="priority" and data.ranking %}Assigned {% endif %}{{ field|title }}<select name="{{ field }}"><option value="">All</option>{% for value in values %}<option {% if filters[field]==value %}selected{% endif %}>{{ value }}</option>{% endfor %}</select></label>{% endfor %}<button>Filter</button></form>
 {% endif %}
+{% if data.warnings %}<p>Approaching within four business hours (demo, all 24 hours on eligible weekdays). Breached means past the service target. Invoice dates are separate.</p>{% endif %}
+{% if data.next_cursor and not object_id %}<a href="{{ request.url.include_query_params(cursor=data.next_cursor) }}">Next tasks</a>{% endif %}
 {% for t in data['items'] %}
-<article><header><b>{{ t.priority }} · {{ t.priority_reason }}</b><span>{{ t.status }} · {{ t.business_status }}</span></header>
+<article><header><b>{% if t.effective_priority %}{{ t.effective_priority }} · {{ t.ranking_reason }} · Assigned {% endif %}{{ t.priority }} · {{ t.priority_reason }}</b><span>{{ t.status }} · {{ t.business_status }}</span></header>
 <h2>{{ t.number or t.filename or t.subject }} · {{ t.supplier or 'Supplier unverified' }}</h2>
 <p>Owner {{ t.owner or 'Unassigned' }} · Wait {{ t.wait_minutes }} min · Due {{ t.deadline or 'unknown' }}</p>
 <p>Next Action · <a href="{{ t.url }}">{{ t.kind }}</a> {{ email(t.email) }}</p>
 {% if t.payment_link %}<a href="{{ t.payment_link }}">Review payment hold</a>{% endif %}
 {% for match in t.matches %}<a href="/matches/{{ match.case_id }}">Compare · {{ match.code }}</a>{% endfor %}
+{% if t.steps %}<p>Remaining · {{ t.steps|join(' → ') }} · Started {{ t.step_start }} · SLA v{{ t.sla_revision }} · {{ t.sla_hours or 'N/A' }} h · {{ t.zone or 'No calendar' }}</p>{% endif %}
+{% if t.effective_priority %}<p>Ranking v1 · Due {{ t.deadline or 'N/A' }} · Scheduled {{ t.scheduled or 'N/A' }} · Latest start {{ t.latest_start or 'N/A' }}</p>{% endif %}
+{% if t.alerts is defined %}<p>Service deadline {{ t.sla_deadline or t.unavailable }}
+{% for label in t.alerts %}<a class="warning" href="/tasks/{{ t.task_id }}?{{ filters|urlencode }}">{{ label }} · {{ t.number or t.filename }}</a>{% endfor %}</p>{% endif %}
 {% if not object_id %}<a href="/tasks/{{ t.task_id }}?{{ filters|urlencode }}">Task details</a>{% endif %}
 {% if kind=='notifications' %}
 {% if not t.seen %}<form method="post" action="/api/v1/notifications/{{ t.notice_id }}/read">{{ keys(1) }}<button>Mark read</button></form>{% else %}Read{% endif %}

@@ -55,6 +55,10 @@ def install(app, s, describe, actors):
             "version",
             "action",
             "start",
+            "as_of",
+            "cutoff",
+            "cursor",
+            "limit",
             "end",
         }:
             raise Problem(422)

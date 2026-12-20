@@ -17,6 +17,11 @@ from acme.projections.replay import Attempt, Manifest, render
 class Query(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: Literal["health", "audit", "run_trace", "replay", "feedback"]
+    download: bool = False
+    cutoff: int = Field(2**63 - 1, ge=0, lt=2**63)
+    as_of: datetime | None = None
+    cursor: int = Field(0, ge=0)
+    limit: int = Field(50, ge=1, le=200)
     invoice_id: Key | None = None
     version: int | None = Field(default=None, gt=0, lt=2**63)
     actor: Key | None = None
@@ -243,9 +248,25 @@ def browse(s, actor, scope, filters, cid):
                 raise ValueError
             if not has("audit", q.invoice_id or "*"):
                 return error("DENIED", cid)
+            export = (
+                s.app.settings.exports
+                and actor == "auditor"
+                and has("export_audit")
+                and has("read", q.invoice_id or "*")
+                and has("evidence", q.invoice_id or "*")
+            )
+            if q.download and (not export or not q.as_of or "cutoff" not in filters):
+                return error("DENIED", cid)
+            instant = datetime.fromisoformat(now)
+            if q.as_of and (not q.as_of.tzinfo or q.as_of > instant):
+                raise ValueError
+            at = (q.as_of or instant).astimezone(instant.tzinfo).isoformat()
             events = []
-            for e in db.execute("""select event_id,invoice_id,version,actor_id,action,recorded_at from audit_event
-            where (invoice_id is not null or entity='controls') and entity not in ('support','usage') and mode in ('offline','live') order by event_id desc"""):
+            for e in db.execute(
+                """select event_id,invoice_id,version,actor_id,action,recorded_at,mode from audit_event
+            where (invoice_id is not null or entity='controls') and entity not in ('support','usage') and mode in ('offline','live') and event_id<=? and recorded_at<=? order by event_id desc""",
+                (q.cutoff, at),
+            ):
                 inv = e["invoice_id"]
                 if not has("read", inv) or not has("audit", inv) or not has("evidence", inv):
                     continue
@@ -266,7 +287,22 @@ def browse(s, actor, scope, filters, cid):
                 ):
                     continue
                 events.append(dict(e))
-            return dict(events=events)
+            cutoff = events[0]["event_id"] if events else 0
+            params = q.model_dump(
+                mode="json", exclude_none=True, exclude={"kind", "download", "cursor", "limit"}
+            ) | dict(cutoff=cutoff, as_of=at)
+            stop = q.cursor + q.limit
+            return dict(
+                events=events if q.download else events[q.cursor : stop],
+                total=len(events),
+                params=params,
+                export=export,
+                provenance="Scoped business events v1",
+                zone="UTC",
+                next_params=params | dict(cursor=stop, limit=q.limit)
+                if stop < len(events)
+                else None,
+            )
         if q.kind in ("run_trace", "replay"):
             cap = "inspect_jobs" if q.kind == "run_trace" else "audit"
             if not db.execute(
