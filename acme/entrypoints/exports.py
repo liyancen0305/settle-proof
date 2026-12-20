@@ -62,7 +62,18 @@ def install(app, service):
             kind, encode, fields = (
                 "audit",
                 audit,
-                {"invoice_id", "actor", "action", "version", "start", "end"},
+                {
+                    "invoice_id",
+                    "actor",
+                    "action",
+                    "version",
+                    "start",
+                    "end",
+                    "number",
+                    "supplier",
+                    "actor_type",
+                    "category",
+                },
             )
         else:
             raise Problem(403)

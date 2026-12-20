@@ -25,6 +25,15 @@ class Query(BaseModel):
     version: int | None = Field(default=None, gt=0, lt=2**63)
     actor: Key | None = None
     action: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_.-]{1,96}$")
+    number: str | None = Field(None, max_length=96)
+    supplier: str | None = Field(None, max_length=96)
+    actor_type: Literal["Human", "AI", "System"] | None = None
+    category: (
+        Literal[
+            "Manual Overrides", "Invoice Corrections", "Policy Changes", "Rejected Approvals"
+        ]
+        | None
+    ) = None
     start: date | None = None
     end: date | None = None
     run_id: Key | None = None
@@ -246,9 +255,14 @@ def browse(s, actor, scope, filters, cid):
                 raise ValueError
             at = (q.as_of or instant).astimezone(instant.tzinfo).isoformat()
             events = []
+            counts = Counter()
+            actions = set()
             for e in db.execute(
-                """select event_id,invoice_id,version,actor_id,action,recorded_at,mode from audit_event
-            where (invoice_id is not null or entity='controls') and entity not in ('support','usage') and mode in ('offline','live') and event_id<=? and recorded_at<=? order by event_id desc""",
+                """select event_id,audit_event.invoice_id,audit_event.version,actor_id,action,recorded_at,mode,
+            json_extract(facts,'$.invoice_number') number,json_extract(facts,'$.supplier') supplier,
+            json_extract(facts,'$.approval.state') approval,entity
+            from audit_event left join snapshot on ref=after_ref
+            where (audit_event.invoice_id is not null or entity='controls') and entity not in ('support','usage') and mode in ('offline','live') and event_id<=? and recorded_at<=? order by event_id desc""",
                 (q.cutoff, at),
             ):
                 inv = e["invoice_id"]
@@ -270,13 +284,55 @@ def browse(s, actor, scope, filters, cid):
                     and q.action != e["action"]
                 ):
                     continue
-                events.append(dict(e))
-            cutoff = events[0]["event_id"] if events else 0
+                action = e["action"]
+                actor_type = (
+                    "AI"
+                    if action.startswith("agent.")
+                    else "System"
+                    if action.startswith(("payment.", "authorize", "intake.validation"))
+                    else "Human"
+                )
+                if (
+                    q.actor_type
+                    and q.actor_type != actor_type
+                    or q.number
+                    and q.number.casefold() not in str(e["number"] or "").casefold()
+                    or q.supplier
+                    and q.supplier.casefold() not in str(e["supplier"] or "").casefold()
+                ):
+                    continue
+                actions.add(action)
+                category = None
+                if action == "decide" and e["approval"] == "REJECTED":
+                    category = "Rejected Approvals"
+                elif action == "edit_amount":
+                    category = "Invoice Corrections"
+                elif e["entity"] == "controls" and action.startswith(
+                    ("business.", "technical.")
+                ):
+                    category = "Policy Changes"
+                elif (
+                    action == "exception_review"
+                    and db.execute(
+                        "select 1 from case_entry where invoice_id=? and version=? and recorded=? and json_extract(data,'$.verdict')='approve'",
+                        (inv, e["version"], e["recorded_at"]),
+                    ).fetchone()
+                ):
+                    category = "Manual Overrides"
+                if category:
+                    counts[category] += 1
+                if q.category and category != q.category:
+                    continue
+                events.append(dict(e) | dict(actor_type=actor_type, category=category))
+            events.sort(key=lambda e: (e["recorded_at"], e["event_id"]), reverse=True)
+            cutoff = max((e["event_id"] for e in events), default=0)
             params = q.model_dump(
                 mode="json", exclude_none=True, exclude={"kind", "download", "cursor", "limit"}
             ) | dict(cutoff=cutoff, as_of=at)
             stop = q.cursor + q.limit
             return dict(
+                counts=dict(counts),
+                actions=sorted(actions),
                 events=events if q.download else events[q.cursor : stop],
                 total=len(events),
                 params=params,

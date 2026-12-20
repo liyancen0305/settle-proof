@@ -51,6 +51,10 @@ def install(app, s, describe, actors):
         params = request.query_params
         if len(params.multi_items()) != len(params) or set(params) - {
             "actor",
+            "number",
+            "supplier",
+            "category",
+            "actor_type",
             "invoice_id",
             "version",
             "action",

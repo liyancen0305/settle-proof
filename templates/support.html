@@ -42,9 +42,15 @@ Outstanding payments {{ d.outstanding }} · Unknown {{ d.unknown }} · Investiga
 <p>{{ d.total }} events · {{ d.zone }} inclusive dates · {{ d.provenance }} · As of {{ d.params.as_of }} · Event {{ d.params.cutoff }}</p>
 {% if d.export %}<a href="/exports/audit.csv?{{ d.params|urlencode }}">Download audit CSV</a> · <a href="/exports/audit.pdf?{{ d.params|urlencode }}">Invoice Audit Report PDF</a>{% endif %}
 {% if d.next_params %}<a href="/audit?{{ d.next_params|urlencode }}">Next events</a>{% endif %}
-<form class="search">{% for k in ['invoice_id','version','actor','action','start','end'] %}<label>{{ k|replace('_',' ')|title }}<input name="{{ k }}" type="{{ 'date' if k in ('start','end') else 'text' }}" value="{{ request.query_params.get(k,'') }}"></label>{% endfor %}<button>Filter</button></form>
-{% for e in d.events %}<article>{{ e.recorded_at }} · {{ e.actor_id }} · {{ e.action }}<p>{{ e.invoice_id }} · Version {{ e.version }}</p>
-{% if e.invoice_id %}<a href="/invoices/{{ e.invoice_id }}/versions/{{ e.version }}/receipt?as_of_event_id={{ e.event_id }}">Receipt at event {{ e.event_id }}</a>{% else %}Workspace control{% endif %}</article>{% else %}No visible events{% endfor %}
+{% if d.counts is defined %}
+<nav class="shortcuts"><a href="/audit">Total Events · {{ d.total }}</a>{% for item in ['Manual Overrides','Invoice Corrections','Policy Changes','Rejected Approvals'] %}<a href="{{ request.url.remove_query_params(['cursor','cutoff','as_of']).include_query_params(category=item) }}">{{ item }} · {{ d.counts.get(item,0) }}</a>{% endfor %}</nav>
+{% endif %}
+<form class="search"><label>Actor type<select name="actor_type"><option value="">Any</option>{% for name in ['Human','AI','System'] %}<option {% if request.query_params.actor_type==name %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+<label>Event type<select name="action"><option value="">Any</option>{% for name in d.actions %}<option {% if request.query_params.action==name %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+{% for k in ['number','supplier','invoice_id','version','actor','start','end'] %}<label>{{ k|replace('_',' ')|title }}<input name="{{ k }}" type="{{ 'date' if k in ('start','end') else 'text' }}" value="{{ request.query_params.get(k,'') }}"></label>{% endfor %}<button>Filter</button></form>
+{% for e in d.events %}<article><strong>{{ e.number or 'Workspace event' }}</strong> · {{ local_time(e.recorded_at) if local_time is defined else e.recorded_at }} · {{ e.actor_type }} · {{ e.actor_id }} · {{ e.action }} {{ e.category or '' }}
+<details><summary>Event details</summary>Sequence {{ e.event_id }} · {{ e.recorded_at }} · {{ e.invoice_id or 'Control' }} · Version {{ e.version or 'N/A' }} · {{ e.approval or 'No authorization recorded' }}</details>
+{% if e.invoice_id %}<a href="/invoices/{{ e.invoice_id }}/versions/{{ e.version }}/receipt?as_of_event_id={{ e.event_id }}">Receipt at event {{ e.event_id }}</a> · <a target="_blank" rel="noopener" href="/invoices/{{ e.invoice_id }}/versions/{{ e.version }}/receipt?as_of_event_id={{ e.event_id }}">Historical receipt ↗</a> · <a href="/audit?invoice_id={{ e.invoice_id }}">Invoice timeline</a>{% else %}Workspace control{% endif %}</article>{% else %}No visible events{% endfor %}
 {% elif kind=="feedback" %}
 <h1 id="title">Feedback</h1>
 {% for f in d['items'] %}<article>{{ f.id }} · {{ f.actor }} · {{ f.data.category }} · {{ f.data.cause }} · {{ f.data.target }} · {{ f.data.reason }} · Evidence {{ f.data.evidence }}
