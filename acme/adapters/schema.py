@@ -240,3 +240,26 @@ create table provider_tool(turn_id text primary key references tool_reservation,
 """
 for table in "call_usage call_outcome call_settlement provider_tool".split():
     USAGE += prohibit(table, "update") + prohibit(table, "delete")
+
+APPROVAL = f"""
+create table authorization_basis(basis_id text primary key,{SUBJECT},run_id text not null,
+ validation_ref text not null,policy text not null references policy_revision,
+ bundle text not null check(json_valid(bundle)),{VERSION},
+ foreign key(invoice_id,version,run_id) references run(invoice_id,version,run_id),
+ foreign key(invoice_id,version,validation_ref) references validation_pass(invoice_id,version,ref)) strict;
+create table approval_round(round_id text primary key,basis_id text unique not null references authorization_basis,
+ level integer not null check(level between 1 and 3),
+ state text not null check(state in ('AUTO_APPROVED','WAIT_AP','WAIT_VP','APPROVED','RETURNED','REJECTED','INVALIDATED')),
+ reason text,opened_at text not null) strict;
+create table decision(round_id text not null references approval_round,step text not null check(step in ('AP','VP')),
+ actor_id text not null references actor,grant_id text not null,revision integer not null,
+ scope text not null,valid_from text not null,valid_until text,outcome text not null check(outcome in ('approve','return','reject')),
+ reason text not null,requested text,recorded_at text not null,reviewed_revision integer not null,
+ primary key(round_id,step),unique(round_id,actor_id),foreign key(grant_id,revision) references grant_record) strict;
+create index basis_version on authorization_basis(invoice_id,version);
+"""
+for table in ("authorization_basis", "decision"):
+    APPROVAL += prohibit(table, "update") + prohibit(table, "delete")
+APPROVAL += prohibit("approval_round", "delete") + prohibit(
+    "approval_round", "update of round_id,basis_id,level,opened_at"
+)

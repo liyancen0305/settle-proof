@@ -7,7 +7,16 @@ from pathlib import Path
 from time import monotonic, sleep
 from uuid import uuid4
 
-from acme.adapters.schema import AGENTS, APP, INTAKE, INVENTORY, USAGE, VALIDATION, prohibit
+from acme.adapters.schema import (
+    AGENTS,
+    APP,
+    APPROVAL,
+    INTAKE,
+    INVENTORY,
+    USAGE,
+    VALIDATION,
+    prohibit,
+)
 
 FIXTURES = {
     "editor": ("AP", "read evidence edit verify contact approve_ap"),
@@ -26,7 +35,7 @@ create table workspace(workspace_id text primary key,store text not null,mode te
     + prohibit("workspace", "delete")
 )
 MIGRATIONS = {
-    "app": (BASE, APP, INTAKE, VALIDATION, AGENTS, USAGE),
+    "app": (BASE, APP, INTAKE, VALIDATION, AGENTS, USAGE, APPROVAL),
     "bank": (BASE,),
     "inventory": (BASE, INVENTORY),
 }

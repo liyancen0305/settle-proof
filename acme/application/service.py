@@ -69,6 +69,10 @@ def error(code, correlation):
 
 
 def allowed(db, actor, capability, subject, now):
+    return bool(grant(db, actor, capability, subject, now))
+
+
+def grant(db, actor, capability, subject, now, grant_id=None):
     if not actor:
         return False
     if (
@@ -80,16 +84,14 @@ def allowed(db, actor, capability, subject, now):
         ).fetchone()
     ):
         return False
-    return bool(
-        db.execute(
-            """select 1 from grant_record g where actor_id=? and capability=? and scope in ('*',?)
+    return db.execute(
+        """select g.* from grant_record g where actor_id=? and capability=? and scope in ('*',?)
         and valid_from<=? and (valid_until is null or valid_until>?)
         and not exists(select 1 from revocation r where r.grant_id=g.grant_id and r.revision=g.revision)
         and not exists(select 1 from grant_record newer where newer.grant_id=g.grant_id
-        and newer.revision>g.revision and newer.valid_from<=?)""",
-            (actor, capability, subject, now, now, now),
-        ).fetchone()
-    )
+        and newer.revision>g.revision and newer.valid_from<=?) and (? is null or g.grant_id=?) order by g.grant_id""",
+        (actor, capability, subject, now, now, now, grant_id, grant_id),
+    ).fetchone()
 
 
 def freeze(db, invoice_id):
@@ -159,6 +161,9 @@ def freeze(db, invoice_id):
             (invoice_id, row["version"]),
         )
     ]
+    from acme.application.approval import summarize
+
+    summarize(db, subject, facts)
     ref = opaque()
     db.execute(
         "insert into snapshot values(?,?,?,?)",
@@ -177,6 +182,7 @@ def project(db, actor, now, ref, event):
         facts.pop("matches", None)
         facts.pop("agent", None)
         facts.pop("security", None)
+        facts.pop("approval", None)
     elif "validation_ref" in facts:
         from acme.application.validation import report
 
@@ -274,22 +280,30 @@ class Service:
                     )
                 except intake.MissingSource:
                     return error("SOURCE_MISSING", cid)
+            from acme.application import approval
+
             data = (
                 command.model_dump(mode="python") if isinstance(command, Command) else command
             )
-            if (
+            built_in = type(data) is dict and data.get("kind") in approval.MODELS
+            if built_in and self.app.settings.mode in (Mode.OFFLINE, Mode.LIVE):
+                cmd = approval.MODELS[data["kind"]].model_validate(data)
+                capability = approval.capability(cmd)
+            elif (
                 type(data) is not dict
                 or data.get("kind") not in self._handlers
                 or self.app.settings.mode != Mode.OFFLINE
             ):
                 return error("INVALID", cid)
-            handler = self._handlers[data["kind"]]
-            cmd = handler.model.model_validate(data)
+            else:
+                handler = self._handlers[data["kind"]]
+                cmd = handler.model.model_validate(data)
+                capability = handler.capability
             request = Request(command_id=command_id, expected_revision=expected_revision)
             fingerprint = sha256(
                 json.dumps(
                     [
-                        handler.capability,
+                        capability,
                         cmd.model_dump(mode="json"),
                         request.expected_revision,
                     ],
@@ -302,7 +316,10 @@ class Service:
 
             def authorized(db, now):
                 return all(
-                    allowed(db, actor, cap, scope, now) for cap in ("read", handler.capability)
+                    allowed(db, actor, cap, scope, now)
+                    for cap in (
+                        ("read", "evidence", capability) if built_in else ("read", capability)
+                    )
                 )
 
             with self.stores.connect() as db:
@@ -319,6 +336,14 @@ class Service:
                     if prior["fingerprint"] != fingerprint:
                         return error("CONFLICT", cid)
                     return project(db, actor, now, prior["result_ref"], prior["event_id"])
+                if built_in and isinstance(cmd, approval.Authorize):
+                    saved = approval.existing(db, cmd, actor, now)
+                    if saved:
+                        db.execute(
+                            "insert into command_result values(?,?,?,?,?)",
+                            (actor, command_id, fingerprint, saved.ref, saved.event_id),
+                        )
+                        return saved
                 before = freeze(db, scope)
                 changed = db.execute(
                     "update invoice set row_version=row_version+1 where invoice_id=? and current_version=? and row_version=?",
@@ -326,8 +351,18 @@ class Service:
                 )
                 if changed.rowcount != 1:
                     raise Stale
-                step = handler.apply(db, cmd, actor)
-                if handler.capability == "edit":
+                run_id = None
+                action, reason = cmd.kind, cmd.reason
+                if built_in:
+                    run_id, invalidation = approval.apply(
+                        db, self, cmd, actor, now, expected_revision
+                    )
+                    if invalidation:
+                        action, reason = "approval.invalidated", invalidation
+                    step = None
+                else:
+                    step = handler.apply(db, cmd, actor)
+                if capability == "edit":
                     db.execute(
                         """insert into editor_exclusion select canonical_id,? from invoice where invoice_id=?
                       on conflict do nothing""",
@@ -352,11 +387,11 @@ class Service:
                         scope,
                         resulting_version,
                         actor,
-                        cmd.kind,
-                        cmd.reason,
+                        action,
+                        reason,
                         cid,
                         command_id,
-                        step.run_id if step else None,
+                        step.run_id if step else run_id,
                         self.app.settings.policy.revision,
                         before,
                         after,
