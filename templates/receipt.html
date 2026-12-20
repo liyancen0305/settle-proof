@@ -1,14 +1,16 @@
 {% extends "base.html" %}
-{% block content %}
+{% block content %}{% if human is undefined %}{% macro human(value) %}{{ value }}{% endmacro %}{% endif %}
+
 <div class="receipt">
 <header><h1 id="title">Decision Receipt</h1><a href="/api/v1{{ link }}">JSON</a></header>
 {% if "audit" in user.capabilities %}<form action="/audit" method="get">{% for name,value in audit_filters %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}<button id="audit-return">Return to Audit Trail</button></form>{% if r.run_id %} <a href="/replays/{{ r.run_id }}">Historical recording</a>{% endif %}{% endif %}
-<p>{{ 'Historical' if o.historical else 'Current' }} · Version {{ o.version }} · Event {{ r.cutoff }} · {{ r.timestamp }} · {{ r.mode|title }} · {{ r.provenance.origin }} · Synthetic actors</p>
+<p>{{ 'Historical' if o.historical else 'Current' }} · Version {{ o.version }} · Event {{ r.cutoff }} · {{ local_time(r.timestamp) if local_time is defined else r.timestamp }} · {{ r.mode|title }} · {{ r.provenance.origin }} · Synthetic actors</p>
 <article><h2>Invoice Overview</h2>
 <strong>{{ money(o.amount_minor) }} · {{ o.supplier or 'Supplier unverified' }}</strong>
-<p>{{ o.business_number or 'Invoice' }} · {{ o.invoice_id }}</p>
+<p>{{ o.business_number or 'Invoice' }} · ID ending {{ o.invoice_id[-5:] }}</p>
+<details><summary>Show full ID / Hide</summary>{{ o.invoice_id }}</details>
 <p>Issued {{ o.issue_date or 'unknown' }} · Due {{ o.due_date or 'unknown' }} · Scheduled {{ p.target_date or '—' }}</p>
-<div class="states"><b>Approval Status · {{ a.state or 'Withheld' }}</b><b>Payment Status · {{ p.state }}</b></div>
+<div class="states"><b>Approval Status · {{ human(a.state) if visible else 'Withheld' }}</b><b>Payment Status · {{ human(p.state) }}</b></div>
 {% if p.state=="PAID" %}<p><strong>Simulated debit recorded</strong> · No real funds moved.</p>
 {% elif p.state=="PLANNED" and p.attempts==0 %}<p><strong>Scheduled · No debit attempted</strong> at this cutoff.</p>
 {% elif p.state in ("UNKNOWN","DISPATCHING") %}<p role="alert">Settlement unconfirmed. Check the bank journal before any retry.</p>{% endif %}
@@ -47,7 +49,10 @@ Original blocking flag {{ c.blocking }} · {{ c.cause or c.code }} · Waiting pa
 {% if loop.first and h.discrepancy %}<p>Independent AI Reviewer challenge · Draft {{ money(h.discrepancy.before) }} → Verified {{ money(h.discrepancy.after) }} · Source read {{ h.discrepancy.source_read_id }}. Only the verified amount sets the required tier.</p>{% endif %}
 {% endfor %}</details>
 <details id="history"><summary>View AI Decision History</summary>
-<p>Version {{ o.version }} · Run {{ r.run_id or 'not started' }} · {{ r.mode }} · Enforced route {% if a.effective %}L{{ a.effective }}{% endif %} {{ a.state }} {{ a.reasons|join(' · ') }} · {{ o.disposition }}</p>
+<p>Version {{ o.version }} · Run {{ r.run_id or 'not started' }} · {{ r.mode }} · Enforced route <p>AI Critique · {{ 'Corrected and re-reviewed' if h.critique=='confirmed' and h.corrections else 'Confirmed' if h.critique=='confirmed' else 'Not reached' if h.critique=='NOT_REACHED' else 'Incomplete / blocked' }}</p>
+<p>Human Sampling · {% if a.sampled %}Selected · {{ 'Completed' if a.decisions else 'Awaiting AP' }}{% elif a.amount_floor and a.amount_floor>1 %}Not applicable{% elif a.sampled is defined %}Not selected{% else %}Not yet evaluated{% endif %}</p>
+<p>Authorization · {{ human(a.state) }}</p>
+{% if a.effective %}L{{ a.effective }}{% endif %} {{ a.state }} {{ a.reasons|join(' · ') }} · {{ o.disposition }}</p>
 {% for s in h.steps %}<p>{{ s.at }} · Pass {{ s.pass_number }} · {{ s.stage }} · {{ s.reason or '' }}
 {% if s.correction %}{{ money(s.correction.before) }} → {{ money(s.correction.after) }} · Source read {{ s.correction.source_read_id }}{% endif %}
 {% if s.advice %}{{ s.advice.action or s.advice.disposition }} {{ s.advice.reason_code }} {{ s.advice.evidence|join(', ') }}{% endif %}

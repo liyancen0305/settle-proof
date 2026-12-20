@@ -122,3 +122,6 @@ document.addEventListener("submit",async event=>{
   }catch{warning.textContent="Refresh to confirm the result before trying again."}
   finally{delete form.dataset.submitting;button.disabled=false}
 });
+document.querySelector("[name=amount_usd]")?.addEventListener("input", ({target})=>{
+  document.querySelector("#preview").textContent=target.checkValidity() ? "$"+target.value : "Enter USD with up to two decimal places";
+});

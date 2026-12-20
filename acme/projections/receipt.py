@@ -179,7 +179,11 @@ def build(db, service, actor, result, selection):
     )
     number = f.get("invoice_number") or ""
     overview["business_number"] = (
-        number if re.fullmatch(r"(?:INV[- ]|SYN-)?[0-9]{1,12}", number) else None
+        number
+        if re.fullmatch(
+            r"(?:INV[- ]|SYN-|SP-(?:HIS|PAY)-|DEMO-(?:AP|VP|HANDOFF)-)?[0-9]{1,12}", number
+        )
+        else None
     )
     source = pick(f, "document_id observations security")
     if visible:

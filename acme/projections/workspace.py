@@ -27,6 +27,9 @@ DESTINATIONS = {
 class Browse(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     kind: Literal["session", "invoices", "detail"]
+    order: Literal["priority_due", "priority", "due"] = "priority_due"
+    assigned: str | None = Field(default=None, max_length=96)
+    warning: Literal["Breached", "Approaching", "Overdue invoice"] | None = None
     presentation: bool = False
     focus: Literal["ready", "verify", "high"] | None = None
     cursor: int = Field(default=0, ge=0, lt=2**31)
@@ -73,14 +76,26 @@ def workspace(service, actor, filters, cid):
             )
             from acme.application.controls import effective, history
 
-            if "inspect_jobs" in caps:
-                result["navigation"].update(
-                    {"Metrics": "/metrics", "Business Simulator": "/simulator"}
-                )
+            role = result["role"]
+            nav = {"Home": "/"}
+            if role in ("AP", "AP Manager", "VP") and "read" in caps:
+                nav["Completed Tasks"] = "/completed"
+            if role in ("CFO", "Auditor") and "read" in caps:
+                nav["Invoices"] = "/invoices"
+            if "audit" in caps:
+                nav["Audit Trail"] = "/audit"
+            if "read" in caps or "inspect_jobs" in caps:
+                nav["Metrics"] = "/metrics"
+            if "evidence" in caps and role != "IT":
+                nav["Payments"] = "/payments"
+            if role == "CFO" and all(
+                allowed(db, actor, c, "*", now) for c in ("finance", "read")
+            ):
+                nav["Business Simulator"] = "/simulator"
+            result["navigation"] = nav
+            result["synthetic"] = getattr(service, "synthetic_profile", None)
             result["pause_revision"] = effective(db, "operate")[0]
             result["pilot"] = effective(db, "business")[1]["pilot"]
-            if "evidence" in caps or "query_bank" in caps:
-                result["navigation"]["Payments"] = "/payments"
             if set(caps) & {"business", "technical", "operate"}:
                 result["navigation"]["Settings"] = "/settings"
             if result["paused"] and "operate" in caps:
@@ -153,6 +168,13 @@ def workspace(service, actor, filters, cid):
                 describe(db, service, actor, now, result.snapshot, row, q.kind == "detail")
             if q.kind == "detail":
                 return row
+            if (
+                q.presentation
+                and "open_work" in row
+                and FIXTURES[actor][0] in ("AP", "AP Manager", "VP")
+                and not row["open_work"]
+            ):
+                continue
             flags = dict(
                 ready=row.get("ready", False),
                 verify=row.get("blocked", False),
@@ -160,6 +182,10 @@ def workspace(service, actor, filters, cid):
             )
             for key, value in flags.items():
                 counts[key] += value
+            if q.warning and q.warning not in row.get("warnings", []):
+                continue
+            if q.assigned and q.assigned.casefold() != row.get("assigned", "").casefold():
+                continue
             if q.focus and not flags[q.focus]:
                 continue
             if any(
@@ -185,7 +211,16 @@ def workspace(service, actor, filters, cid):
             planned += row["payment"] == "PLANNED"
         if q.kind == "detail":
             return error("MISSING", cid)
-        items.sort(key=lambda row: rank(row) if "rank" in row else (4, "", ""))
+
+        def sort_key(row):
+            level, day, key = (
+                rank(row)
+                if "rank" in row
+                else (4, row["due_date"] or "9999", row["invoice_id"])
+            )
+            return (0 if q.order == "due" else level, "" if q.order == "priority" else day, key)
+
+        items.sort(key=sort_key)
         return dict(
             counts=counts,
             items=items[q.cursor : q.cursor + q.limit],

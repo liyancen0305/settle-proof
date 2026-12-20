@@ -8,7 +8,8 @@
 {% endmacro %}
 {% if kind=="health" %}
 <h1 id="title">IT Home</h1>
-<article>Last successful review · {{ d.last_success or 'None recorded' }}
+<p><a href="/ops">Refresh</a> · <a href="/metrics">IT Metrics</a></p>
+<h2>System Health Overview</h2><article>Last successful review · {{ d.last_success or 'None recorded' }}
 <p>Worker {{ d.worker }} · Heartbeat age {{ d.heartbeat_age if d.heartbeat_age!=none else 'N/A' }} seconds · Ready {{ d.ready }} · Oldest eligible {{ d.oldest if d.oldest!=none else 'N/A' }} seconds</p>
 Outstanding payments {{ d.outstanding }} · Unknown {{ d.unknown }} · Investigate unknown payments with AP by original payment ID lookup only.</article>
 {% for p in d.investigations %}<a href="/payments?view=Unconfirmed&amp;selected={{ p.payment_id }}">Payment unconfirmed · Do not retry</a><form method="post" action="/api/v1/payments/{{ p.payment_id }}/lookup">{{ security(p.row_version) }}{{ p.state }} · {{ p.payment_id }} <button>Look up original payment</button></form>{% endfor %}
@@ -31,6 +32,11 @@ Outstanding payments {{ d.outstanding }} · Unknown {{ d.unknown }} · Investiga
 {% for incident in d.recovery.issues %}<p>{{ incident.reason }} · {{ incident.payment }} {{ incident.reference }}</p>{% endfor %}{% endif %}
 <h2>Model usage</h2><p>Failures {{ d.model_failures }} · {{ d.monthly.mode }} · {{ d.monthly.zone }} [{{ d.monthly.start }}, {{ d.monthly.end }}) · USD maximum {{ d.monthly.maximum }} · Reserved {{ d.monthly.reserved }} · Unbounded {{ d.monthly.unresolved }} · Remaining {{ d.monthly.remaining if d.monthly.remaining!=none else "Unknown" }} · Settled USD {{ d.monthly.known_usd }} · Unresolved fees {{ d.monthly.unknown }} · {{ d.monthly.sources }}</p>
 {% for i,b in d.budgets.items() %}<article>{{ i }}{{ allowance(b) }}</article>{% endfor %}
+<h2>Emergency Controls</h2>
+<p>Dispatch is {{ 'paused' if user.paused else 'enabled' }}. Holds remain in force after independent resume review.</p>
+{% if 'operate' in user.capabilities %}<a href="/settings#operate">Pause or request independent resume</a>{% endif %}
+<h2>IT Support &amp; Documentation</h2>
+<a target="_blank" rel="noopener" href="/ops/runbook">View IT Runbook ↗</a>
 {% elif kind=="audit" %}
 <h1 id="title">Audit Trail</h1>
 <p>{{ d.total }} events · {{ d.zone }} inclusive dates · {{ d.provenance }} · As of {{ d.params.as_of }} · Event {{ d.params.cutoff }}</p>

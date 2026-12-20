@@ -1,3 +1,4 @@
+{% if human is undefined %}{% macro human(value) %}{{ value }}{% endmacro %}{% endif %}
 {% set f=view.f %}{% set a=f.approval or {} %}{% set base='/api/v1/invoices/'~f.invoice_id %}
 {% macro form(url,label,revision=f.row_version) %}
 <form class="review" aria-label="{{ label }}" action="{{ url }}" method="post" data-version="{{ f.version }}" data-id="{{ f.invoice_id }}" data-revision="{{ revision }}" data-csrf="{{ user.csrf }}">
@@ -13,15 +14,16 @@
 <div class="decision">{{ form(base~'/decisions',view.step~' decision') }}
 <input type="hidden" name="step" value="{{ view.step }}"><input type="hidden" name="round_id" value="{{ a.round_id }}">
 <input type="hidden" name="anchor" value="{{ (view.rows|selectattr('name','equalto','total')|first).id }}">
-<small>Approve &amp; Next applies only to this invoice.</small>
+<small>Return and Reject require a reason. Approve &amp; Next applies only to this invoice.</small>
 <label>Decision reason<input name="reason" maxlength="500" aria-describedby="required"></label><span id="required" role="alert"></span>
 {% for v,label in [('approve','Approve'),('next','Approve & Next'),('return','Return'),('reject','Reject')] %}<button name="decision" value="{{ v }}">{{ label }}</button>{% endfor %}</form></div>
 {% endif %}
 </section>
-<details id="progress"><summary>Processing Progress · {{ rows.status or f.workflow }}</summary>
+<details open id="progress"><summary>Processing Progress · {{ rows.status or f.workflow }}</summary>
 {% set labels={'agent.Reviewer':'Independent AI critique','agent.Approval':'AI proposal','agent.Extraction':'Extraction','agent.Validation':'Validation','agent.Tool':'Evidence check','intake.draft_created':'Intake','authorize':'Approval route evaluated','decide':'Human decision'} %}
-<ol>{% for e in rows.events %}<li>Event {{ e.event_id }} · {{ labels.get(e.action,e.action) }}</li>{% else %}<li>Open the Decision Receipt for historical evidence.</li>{% endfor %}</ol></details>
-<h2><a href="/invoices/{{ f.invoice_id }}/versions/{{ f.version }}">{{ f.invoice_number }} · Version {{ f.version }}</a> · <span id="approval-state">{{ a.state or 'Pending Verification' }}</span> · Payment <span id="payment-state">{{ f.payment }}</span></h2>
+<p>Upload · Received → Extraction · {{ "Recorded" if view.rows else "Unknown" }} → Validation · {{ rows.validation or "Unknown" }} → Independent AI Reviewer · {{ rows.review or "Unknown" }} → Authorization · {{ human(a.state) }} → Payment · {{ human(f.payment) }}</p>
+<details><summary>Event history</summary><ol>{% for e in rows.events %}<li>Event {{ e.event_id }} · {{ labels.get(e.action,e.action) }}</li>{% else %}<li>Open the Decision Receipt for historical evidence.</li>{% endfor %}</ol></details></details>
+<h2><a href="/invoices/{{ f.invoice_id }}/versions/{{ f.version }}">{{ f.invoice_number }} · Version {{ f.version }}</a> · <span id="approval-state" data-state="{{ a.state }}">{{ human(a.state) }}</span> · Payment <span id="payment-state" data-state="{{ f.payment }}">{{ human(f.payment) }}</span></h2>
 {% if a.effective %}<p>Amount tier L{{ a.amount_floor }} · Required L{{ a.effective }} · {{ a.reasons|join(' · ') }} · Owner {{ a.owner or 'None' }}</p>
 {% if a.draw is defined %}<p>Sampling draw {{ a.draw }} · Original rate {{ a.rate }} basis points · {{ 'AP required' if a.sampled else 'Outside sample' }}</p>{% endif %}{% endif %}
 {% for d in a.decisions %}<p>{{ d.step }} · {{ d.actor_id }} · {{ d.outcome }} · {{ d.reason }} · {{ d.recorded_at }}</p>{% endfor %}
@@ -69,7 +71,8 @@
 {% endfor %}{% endif %}</article>{% endif %}
 {% if 'edit' in view.caps and a.round_id and a.state!='REJECTED' and f.payment in ('NOT_CREATED','PLANNED','RETRYABLE') %}
 <details><summary>Correct amount</summary>{{ form(base~'/revisions','New revision') }}
-<label>USD cents<input name="amount_minor" type="number" min="1" required></label>
+<label>Amount (USD)<input name="amount_usd" inputmode="decimal" pattern="[0-9]{1,12}([.][0-9]{1,2})?" required></label>
+<p>{{ money(f.amount_minor) }} → <output id="preview">Enter corrected amount</output></p>
 <label>Evidence<select name="anchor" required>{% for r in view.rows if r.id %}<option value="{{ r.id }}">{{ r.name }} · {{ r.value }}</option>{% endfor %}</select></label>
 {{ reason() }}<button>Submit correction</button></form></details>{% endif %}
 </div></div>

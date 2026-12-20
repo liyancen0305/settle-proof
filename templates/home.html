@@ -18,8 +18,8 @@
 {% else %}<p>No exhausted jobs require investigation.</p>{% endfor %}
 {% else %}<p>No active access. Ask the demo administrator to check your grants.</p>{% endif %}
 {% elif detail %}
-{% if user.role in ("AP","VP","AP Manager") %}<a href="/feedback/{{ rows.invoice_id }}">Feedback</a>{% endif %}
-<a class="action" href="/invoices/{{ rows.invoice_id }}/versions/{{ rows.version }}/receipt?as_of_event_id={{ rows.cutoff }}">Decision Receipt</a>
+<div class="record-links">{% if user.role in ("AP","VP","AP Manager") %}<a href="/feedback/{{ rows.invoice_id }}">Feedback</a>{% endif %}
+<a class="action" href="/invoices/{{ rows.invoice_id }}/versions/{{ rows.version }}/receipt?as_of_event_id={{ rows.cutoff }}" target="_blank" rel="noopener" title="Opens in a new tab">Decision Receipt</a></div>
 <article class="record"><details><summary>Invoice information · {{ rows.workflow }} · {{ money(rows.amount_minor) }}</summary><h2>{{ rows.supplier or 'Supplier unverified' }}</h2>
 {% for label,key in [('Invoice ID','invoice_id'),('Version','version'),('Revision','row_version'),('Workflow','workflow'),('Payment','payment'),('Due','due_date'),('Owner','owner'),('Next action','next_action'),('Receipt','receipt_id'),('Event','cutoff')] %}
 <p><strong>{{ label }}</strong> {{ rows[key] if rows[key]!=none else 'Unknown' }}</p>{% endfor %}

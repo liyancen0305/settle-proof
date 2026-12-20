@@ -95,6 +95,20 @@ def annotate(db, row, now, config, settings):
     except (ZoneInfoNotFoundError, ValueError):
         today = None
         cal = None
+    if today and row.get("deadline"):
+        day = date.fromisoformat(row["deadline"])
+        row["due_flag"] = (
+            "Overdue"
+            if day < today
+            else "Today"
+            if day == today
+            else "Tomorrow"
+            if day == today + timedelta(days=1)
+            else ""
+        )
+        if cal and not plan and state in ("WAIT_AP", "WAIT_VP"):
+            policy = controls.effective(db, "business")[1]
+            target = schedule.target(day, cal, policy["buffer_days"]).isoformat()
     missing = "Calendar unavailable" if not cal else "SLA unavailable" if not hours else ""
     row.update(
         step_start=start,

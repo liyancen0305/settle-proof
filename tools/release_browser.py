@@ -79,7 +79,11 @@ def await_state(page, url, state):
         response = page.goto(url)
         verify(response is not None and response.status == 200 and page.url == url)
         value = page.locator(f"#review > h2 > #{field}")
-        if value.inner_text() == state:
+        if value.get_attribute("data-state") == state and value.inner_text() == {
+            "WAIT_AP": "Pending AP approval",
+            "WAIT_VP": "Pending VP approval",
+            "PLANNED": "Scheduled",
+        }.get(state, state):
             expect(value).to_be_visible()
             return
     raise TimeoutError(f"Review did not reach {state}")
@@ -231,7 +235,7 @@ def exercise(browser, work, out, width, height, screens, observations):
         old = origin + editor.get_by_role("link", name="Decision Receipt").get_attribute("href")
         editor.get_by_text("Correct amount", exact=True).click()
         form = editor.get_by_role("form", name="New revision")
-        form.get_by_label("USD cents").fill("500000")
+        form.get_by_label("Amount (USD)").fill("5000.00")
         form.get_by_label("Evidence").select_option(label="total · 5000.00")
         form.get_by_label("Reason").fill("Re-entered verified source total")
         form.get_by_role("button").click()

@@ -7,35 +7,39 @@
 {% if not rows.counts.ready %}
 <p class="quiet">No approvals for you right now. Review the blocking reasons or check who must act next.</p>
 {% endif %}
-<details class="filters" {% if not home and not filters.get('focus') %}open{% endif %}>
-<summary>Search and filter</summary>
+
 <form action="/invoices" class="search">
 {% if filters.get('focus') %}<input type="hidden" name="focus" value="{{ filters.focus }}">{% endif %}
-{% for field,label in [('number','Invoice number'),('supplier','Supplier'),('owner','Owner')] %}
+{% for field,label in [('number','Invoice number'),('supplier','Supplier')] %}
 <label>{{ label }}<input name="{{ field }}" value="{{ filters.get(field,'') }}" maxlength="96"></label>
 {% endfor %}
-<label>Current Status<select name="state"><option value="">All statuses</option>
+<details class="filters" {% if not home %}open{% endif %}><summary>Filters</summary>
+<label>Owner<input name="owner" value="{{ filters.get('owner','') }}"></label><label>Current Status<select name="state"><option value="">All statuses</option>
 {% for option in ['INGESTED','EXTRACTING','VALIDATING','REVIEWING','PENDING_VERIFICATION','AWAITING_AUTHORIZATION','AUTHORIZED','CLOSED','SUPERSEDED'] %}<option value="{{ option }}" {% if filters.get('state')==option %}selected{% endif %}>{{ option|replace('_',' ')|title }}</option>{% endfor %}</select></label>
 <label>Priority<select name="priority"><option value="">All priorities</option>{% for option in ['Urgent','High','Normal'] %}<option {% if filters.get('priority')==option %}selected{% endif %}>{{ option }}</option>{% endfor %}</select></label>
-<button>Search</button><a href="/invoices">Clear</a></form></details>
+<label>Assigned To<input name="assigned" value="{{ filters.get('assigned','') }}"></label>
+<label>Warning<select name="warning"><option value="">All</option>{% for opt in ['Approaching','Breached','Overdue invoice'] %}<option {% if filters.get('warning')==opt %}selected{% endif %}>{{ opt }}</option>{% endfor %}</select></label>
+<label>Sort<select name="order">{% for code,opt in [('priority_due','Priority + Due Date'),('due','Due Date'),('priority','Priority')] %}<option value="{{ code }}" {% if filters.get('order')==code %}selected{% endif %}>{{ opt }}</option>{% endfor %}</select></label>
+</details><button>Search</button><a href="/invoices">Clear</a></form>
 {% if 'edit' in user.capabilities %}
 <details class="intake" {% if not rows.total and home %}open{% endif %}><summary>Upload invoices</summary>{% include "upload.html" %}</details>
 {% endif %}
 <header class="list-title"><h2>{{ rows.total }} visible invoices</h2><a href="/invoices">All invoices</a></header>
 {% for r in rows['items'] %}
 <article class="work" data-number="{{ r.business_number }}">
-<header><a href="/invoices/{{ r.invoice_id }}/versions/{{ r.version }}">{{ r.business_number or 'Review invoice' }}</a>
-<span>{{ r.supplier or 'Supplier unknown' }} · {{ 'Verified' if r.verified else 'Supplier unverified' }}</span>
-<strong>{{ money(r.amount_minor) }}</strong></header>
 <div class="facts">
-<div><small>Priority</small><b>{{ r.rank }}</b>{% if r.priority_reason %}<small>{{ r.priority_reason }}</small>{% endif %}</div>
-<div><small>Current Status</small><b class="{{ 'positive' if r.ready else 'hold' if r.blocked }}">{{ r.status }}</b><small>Owner · {{ r.owner or 'Unassigned' }}</small></div>
+<div><small>Priority</small><b>{{ r.rank }}</b><small>{{ r.priority_reason or '' }}</small></div>
+<div><small>Invoice</small><a href="/invoices/{{ r.invoice_id }}/versions/{{ r.version }}">{{ r.business_number or 'Review invoice' }}</a></div>
+<div><small>Amount</small><strong>{{ money(r.amount_minor) }}</strong></div>
+<div><small>Due Date</small>{{ r.due_date or 'Verify date' }} <b class="hold">{{ r.due_flag }}</b></div>
+<div><small>Assigned To</small>{{ r.assigned }}</div>
+<div><small>Current Status</small><b class="{{ 'positive' if r.ready else 'hold' if r.blocked }}">{{ r.status }}</b></div>
 <div><small>Blocking Reason</small>{% with x=r %}{% include "reasons.html" %}{% endwith %}</div>
 <div><small>Next Action</small><a {% if r.ready %}class="action"{% endif %} href="{{ r.destination }}">{{ r.action }}</a>{% if r.required and not r.ready %}<small>{{ r.guidance }}</small>{% endif %}</div>
 </div>
-<footer>Due {{ r.due_date or 'unknown' }} · Assigned To {{ r.assigned }} · Processing Progress · {{ r.progress }} · AI Review · {{ r.review }} · Payment · {{ r.payment }}
+<footer>Processing Progress · {{ r.progress }} · AI Review · {{ r.review }}
 {% if r.email %} · <a href="{{ r.email }}" target="_blank" rel="noopener noreferrer">Original Email</a>{% endif %}
-<small>Invoice ID {{ r.invoice_id }} · Version {{ r.version }}</small></footer>
+</footer>
 </article>
 {% else %}<article>No invoices in this view. <a href="/invoices">Clear filters</a> or refresh after processing.</article>{% endfor %}
 {% if next_url %}<a href="{{ '/invoices?cursor=10' if home else next_url }}">Next invoices</a>{% endif %}

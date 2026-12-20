@@ -1,3 +1,5 @@
+import re
+
 from fastapi import Request, Response
 from starlette.concurrency import run_in_threadpool
 
@@ -64,6 +66,18 @@ def install(app, service, describe, actors):
                         **body,
                     )
                 else:
+                    if "amount_usd" in body:
+                        value = body.pop("amount_usd")
+                        if (
+                            "amount_minor" in body
+                            or not isinstance(value, str)
+                            or not re.fullmatch(r"[0-9]{1,12}(?:[.][0-9]{1,2})?", value)
+                        ):
+                            raise ValueError
+                        whole, _, fraction = value.partition(".")
+                        body["amount_minor"] = int(whole) * 100 + int(fraction.ljust(2, "0"))
+                        if not body["amount_minor"]:
+                            raise ValueError
                     cmd = approval.EditAmount(invoice_id=object_id, **body)
             elif kind == "responses":
                 cmd = verification.Response(case_id=object_id, **body)

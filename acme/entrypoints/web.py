@@ -33,7 +33,37 @@ def money(cents):
     return ("-" if cents < 0 else "") + f"${abs(cents) // 100:,}.{abs(cents) % 100:02d}"
 
 
-templates.env.globals["money"] = money
+def local_time(value, zone="America/Chicago"):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    if not value:
+        return "Unknown"
+    if len(value) == 10:
+        return value
+    return (
+        datetime.fromisoformat(value)
+        .astimezone(ZoneInfo(zone))
+        .strftime("%b %-d, %Y · %-I:%M %p %Z")
+    )
+
+
+def human(value):
+    return {
+        "WAIT_AP": "Pending AP approval",
+        "WAIT_VP": "Pending VP approval",
+        "NOT_CREATED": "Not created",
+        "PLANNED": "Scheduled",
+        "PAID": "Settled",
+        "UNKNOWN": "Unconfirmed",
+        "DISPATCHING": "Unconfirmed",
+        "AMOUNT_L2": "Amount requires AP review",
+        "AMOUNT_L3": "Amount requires AP and VP review",
+    }.get(value, str(value or "Not reached").replace("_", " ").capitalize())
+
+
+templates.env.filters["human"] = human
+templates.env.globals.update(money=money, local_time=local_time, human=human)
 STATUS = {
     "MISSING": 404,
     "DENIED": 403,
@@ -304,6 +334,9 @@ def create_app(service, *, worker=True, approval_demo=False):
             "owner",
             "state",
             "priority",
+            "order",
+            "assigned",
+            "warning",
         } or len(params) != len(request.query_params.multi_items()):
             raise Problem(422)
         if not request.url.path.startswith("/api/"):
@@ -315,6 +348,47 @@ def create_app(service, *, worker=True, approval_demo=False):
             **params,
         )
         return query(service, current, **q.model_dump())
+
+    @app.get("/ops/runbook")
+    def runbook(request: Request):
+        from fastapi.responses import PlainTextResponse
+
+        if "inspect_jobs" not in describe(session(request))["capabilities"]:
+            raise Problem(403)
+        return PlainTextResponse((PROJECT / "docs/it-runbook.md").read_text(encoding="utf-8"))
+
+    @app.get("/completed")
+    def completed(request: Request, search: str = ""):
+        from acme.application.service import allowed
+
+        current = session(request)
+        user = describe(current)
+        if "/completed" not in user["navigation"].values():
+            raise Problem(403)
+        rows = []
+        with service.stores.connect() as db, db:
+            db.execute("begin")
+            now = service._now()
+            for result in db.execute("""select invoice_id,version,invoice_number,amount_minor,actor_id,step,outcome,recorded_at
+                from decision join approval_round using(round_id) join authorization_basis using(basis_id)
+                join invoice_version using(invoice_id,version) order by recorded_at desc,round_id,step"""):
+                if not allowed(db, user["actor"], "read", result["invoice_id"], now):
+                    continue
+                row = dict(result)
+                row["local"] = local_time(row["recorded_at"], service.app.settings.zone)
+                if search.casefold() in " ".join(str(x) for x in row.values()).casefold():
+                    rows.append(row)
+        return templates.TemplateResponse(
+            request=request,
+            name="completed.html",
+            context=dict(
+                user=user,
+                actors=FIXTURES if demo else {},
+                rows=rows,
+                command_id=opaque(),
+                search=search,
+            ),
+        )
 
     @app.get("/api/v1/invoices")
     @app.get("/api/v1/invoices/{invoice_id}")
@@ -376,9 +450,25 @@ def create_app(service, *, worker=True, approval_demo=False):
                 kind="brief",
                 **{k: v for k, v in request.query_params.items() if k != "switched"},
             )
+        elif home and "inspect_jobs" in user["capabilities"]:
+            return cookie(
+                templates.TemplateResponse(
+                    request=request,
+                    name="support.html",
+                    context=dict(
+                        user=user,
+                        actors=FIXTURES if demo else {},
+                        command_id=opaque(),
+                        new_key=opaque,
+                        kind="health",
+                        d=query(service, current, kind="health"),
+                    ),
+                ),
+                sid,
+            )
         elif home:
             if "read" in user["capabilities"]:
-                rows = query(service, current, kind="invoices", limit=10)
+                rows = query(service, current, kind="invoices", presentation=True, limit=10)
         else:
             rows = browse(request, current, invoice_id)
             if version is not None and version != rows["version"]:

@@ -35,8 +35,8 @@ def task_priority(kind, due, now):
 def rank(row):
     return (
         {"Urgent": 0, "High": 1, "Normal": 2}.get(row["rank"], 3),
-        row["deadline"] or "9999",
-        row["invoice_id"],
+        row.get("due_date", row["deadline"]) or "9999",
+        row.get("task_id", row["invoice_id"]),
     )
 
 
@@ -211,6 +211,15 @@ def describe(db, service, actor, now, f, row, detail):
     if not settings.ranking:
         task["rank"] = "Not assessed"
     row.update(
+        open_work=bool(
+            task_rows
+            or current
+            or blocked
+            or stage in ("INGESTED", "EXTRACTING", "VALIDATING", "REVIEWING")
+        ),
+        task_id=task.get("task_id", i),
+        warnings=task.get("alerts", []),
+        due_flag=task.get("due_flag", ""),
         ready=bool(step),
         step=step,
         required=current,
@@ -231,7 +240,8 @@ def describe(db, service, actor, now, f, row, detail):
         if checks
         else "Checked",
         review=review,
-        progress=progress or status,
+        progress=progress
+        or ("Validation" if blocked else "Authorization" if current else "Processed"),
         assigned=task.get("owner") or "Unassigned",
         rank=task.get("rank", "Not assessed"),
         deadline=task.get("deadline") or row["due_date"],
