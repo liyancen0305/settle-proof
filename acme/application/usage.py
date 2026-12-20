@@ -9,7 +9,7 @@ from typing import Annotated
 from pydantic import Field, model_validator
 
 from acme.adapters.storage import opaque
-from acme.application import budget
+from acme.application import budget, monthly
 from acme.domain.records import Record
 
 Count = Annotated[int, Field(ge=0, le=10**10)]
@@ -107,15 +107,20 @@ def begin(db, coord, model, rates, mocked, reserve, size, limit):
     ceiling = minimum if mocked else None
     # Only a bound explicitly attested for this model and experiment can
     # authorize unmocked attempts. Keep the existing unknown-bound stop.
-    if not mocked and reserve is not None and hasattr(reserve, "token_bound"):
-        ceiling = reserve.token_bound(model, minimum)
+    # Injected transports use their own conservative fixture ceiling.
+    bound = getattr(reserve, "mock_token_bound" if mocked else "token_bound", None)
+    if bound is not None:
+        ceiling = bound(model, minimum)
+        if type(ceiling) is not int or ceiling < minimum:
+            raise budget.Exhausted
     coord.required_tokens = ceiling
-    budget.reserve(db, ctx.invoice_id, call, ceiling, coord.service.limits)
+    instant = coord.service._now()
+    monthly.reserve(db, coord.service, ctx.invoice_id, call, ceiling, rates, instant)
     if reserve:
         reserve(db, ctx, call, size, limit)
     event = audit(
         db,
-        coord.service._now(),
+        instant,
         call,
         "usage.started",
         dict(

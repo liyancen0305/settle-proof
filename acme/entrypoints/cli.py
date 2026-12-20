@@ -28,6 +28,10 @@ def parse_args(argv=None):
     selectors.add_argument("--resume", metavar="INVOICE_ID")
     selectors.add_argument("--serve", action="store_true")
     selectors.add_argument("--evaluate", action="store_true")
+    selectors.add_argument("--backup", type=Path)
+    selectors.add_argument("--restore", type=Path)
+    selectors.add_argument("--reconcile-restore", action="store_true")
+    parser.add_argument("--destination", type=Path)
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--port", type=int)
     parser.add_argument("--workspace", type=Path)
@@ -43,6 +47,12 @@ def parse_args(argv=None):
     if len(keys) != len(set(keys)) or any(a.endswith("=") or not a.strip() for a in args):
         parser.error("invalid option")
     parsed = parser.parse_args(args)
+    if (
+        bool(parsed.restore) != bool(parsed.destination)
+        or (parsed.backup or parsed.restore or parsed.reconcile_restore)
+        and (not parsed.workspace or parsed.mode != Mode.OFFLINE)
+    ):
+        parser.error("invalid maintenance selection")
     if (
         parsed.manifest
         and not parsed.evaluate
@@ -182,6 +192,29 @@ def main(argv=None, factory=compose):
         return status
 
     try:
+        if args.backup or args.restore or args.reconcile_restore:
+            from acme.application.controls import effective
+            from acme.application.recovery import Maintenance, safe
+
+            root = safe(args.workspace)
+            if not all(
+                (root / name).is_file()
+                for name in (".stores-ready", ".acme-profile", "app.db", "inventory.db")
+            ):
+                return fail("MISSING", 2)
+            app = factory(settings)
+            with app.stores.connect() as db:
+                rev = effective(db, "operate")[0]
+            command = Maintenance(
+                action="backup" if args.backup else "restore" if args.restore else "reconcile",
+                snapshot=args.backup or args.restore,
+                destination=args.destination,
+            )
+            result = app.execute(app.fixture("it"), command, rev, correlation)
+            if not isinstance(result, dict):
+                return fail(result.code, 3)
+            emit("maintenance", **result)
+            return 0
         if args.evaluate:
             from acme.evaluation.comparison import DEFAULT, evaluate
 

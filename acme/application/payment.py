@@ -274,6 +274,9 @@ class Operation:
             self.number = last["attempt_number"]
             self.fields = Payload(**{k: p[k] for k in Payload.model_fields})
             return
+        with a.stores.connect("bank") as bank:
+            if not a.stores.owns(bank):
+                raise Stale
         if control["paused"] and self.cmd.kind == "resume":
             from acme.application.work import active
 

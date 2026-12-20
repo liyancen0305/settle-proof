@@ -45,6 +45,8 @@ class Bank:
         payload = Payload.model_validate(fields).model_dump_json()
         with self.stores.connect("bank") as db, db:
             db.execute("begin immediate")
+            if not self.stores.owns(db):
+                raise ValueError("retired workspace")
             old = self._latest(db, key)
             if old:
                 if old["payload"] != payload:

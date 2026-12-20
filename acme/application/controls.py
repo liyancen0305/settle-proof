@@ -32,6 +32,8 @@ class Business(Record):
 
 
 class Technical(Record):
+    monthly_mode: Literal["Monitor", "Enforce"] = "Monitor"
+    monthly_usd: str = Field(default="100.00", pattern=r"^[0-9]{1,9}(\.[0-9]{1,12})?$")
     sla_hours: int | None = Field(default=None, gt=0, le=8760)
     soft: int = Field(default=800000, gt=0)
     hard: int = Field(default=1000000, lt=2**63)
@@ -81,10 +83,12 @@ def history(db, area):
 
 def effective(db, area):
     if area == "operate":
-        return sum(r["action"] == "pause" for r in history(db, area)), bool(
-            db.execute("select paused from dispatch_control").fetchone()[0]
-        )
+        return max(
+            (r["revision"] for r in history(db, area) if r["action"] == "pause"), default=0
+        ), bool(db.execute("select paused from dispatch_control").fetchone()[0])
     rows = [r for r in history(db, area) if r["status"] == "ACTIVE"]
+    if area == "technical" and rows:
+        return len(rows), Technical.model_validate(rows[-1]["values"]).model_dump()
     return len(rows), rows[-1]["values"] if rows else (
         Business if area == "business" else Technical
     )().model_dump()
@@ -112,6 +116,11 @@ def read(s, actor, cid):
                         r["pending"] = True
                         r["stale"] = r["base"] != rev or area == "operate" and not current
                 data[area] = dict(revision=rev, current=current, history=rows)
+                if area == "operate" and db.execute("pragma user_version").fetchone()[0] >= 18:
+                    from acme.application.recovery import status
+
+                    state = status(db)
+                    data[area]["blocked"] = bool(state and state["blocked"])
     return data or error("DENIED", cid)
 
 
@@ -188,7 +197,12 @@ def execute(s, actor, cmd, rev, key, cid):
     digest = sha256(
         json.dumps([action, cmd.model_dump(), rev], sort_keys=True).encode()
     ).hexdigest()
-    with s.stores.write() as db:
+    from contextlib import ExitStack
+
+    from acme.application import recovery
+    from acme.application.service import error
+
+    with ExitStack() as stack, s.stores.write() as db:
         now = s._now()
         g = grant(db, actor, area, "*", now)
         if not g:
@@ -213,6 +227,14 @@ def execute(s, actor, cmd, rev, key, cid):
             raise Stale
         if base != rev:
             raise Stale
+        if area == "operate" and type(cmd) is not Pause:
+            bank = stack.enter_context(s.stores.connect("bank"))
+            stack.enter_context(bank)
+            bank.execute("begin immediate")
+            recovery.verify(s, bank)
+            state = recovery.status(db)
+            if state and state["blocked"]:
+                raise Stale
         if isinstance(cmd, Change):
             if not cmd.diff:
                 raise ValueError
@@ -312,6 +334,10 @@ def execute(s, actor, cmd, rev, key, cid):
             row.update(proposal_id=cmd.proposal_id, status="REJECTED")
             if cmd.verdict == "approve":
                 if area == "operate":
+                    if state:
+                        _, _, end, issues = recovery.inspect(s, db, bank, actor)
+                        if issues or end != state["checked"] or proposal.get("coverage") != end:
+                            return error("STALE", cid)
                     db.execute("update dispatch_control set paused=0")
                     row.update(status="RESUMED", effective=now)
                 elif "buffer_days" in diff:
@@ -343,7 +369,7 @@ def execute(s, actor, cmd, rev, key, cid):
         elif isinstance(cmd, Resume):
             if not current or not base:
                 raise Stale
-            row.update(evidence=cmd.evidence)
+            row.update(evidence=cmd.evidence, coverage=state["checked"] if state else None)
         else:
             db.execute("update dispatch_control set paused=1")
             row.update(status="PAUSED", revision=rev + 1, effective=now)

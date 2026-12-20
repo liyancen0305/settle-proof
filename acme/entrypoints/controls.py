@@ -51,7 +51,9 @@ def install(app, s, describe, actors):
                 )
             else:
                 body["diff"] = {
-                    name: int(value) if value.isdecimal() and len(value) < 20 else value
+                    name: int(value)
+                    if name != "monthly_usd" and value.isdecimal() and len(value) < 20
+                    else value
                 }
         if body.keys() & fields.keys():
             raise Problem(422)

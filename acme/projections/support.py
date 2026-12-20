@@ -3,12 +3,11 @@
 import json
 from collections import Counter
 from datetime import date, datetime
-from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from acme.application import budget, support, usage
+from acme.application import budget, monthly, recovery, support, usage
 from acme.application.service import allowed, error
 from acme.domain.records import Key
 from acme.projections.replay import Attempt, Manifest, render
@@ -174,20 +173,12 @@ def health(db, s, now, actor):
             g["oldest"] = max(age(w["recorded_at"]), g["oldest"])
     last = db.execute("""select r.run_id,json_extract(s.result,'$.at') as at from run r join stage_result s using(run_id)
     where json_extract(s.result,'$.review_complete')=1 order by s.rowid desc limit 1""").fetchone()
-    monthly = []
     failures = 0
     for inv, v in db.execute(
         "select distinct invoice_id,version from audit_event where entity='usage'"
     ):
         for c in usage.summary(db, inv, v, 2**63 - 1)["attempts"]:
             failures += c["status"] not in ("Success", "Pending")
-            if (
-                db.execute(
-                    "select recorded_at from audit_event where event_id=?", (c["event_id"],)
-                ).fetchone()[0][:7]
-                == now[:7]
-            ):
-                monthly.append(c)
     payments = Counter(
         r[0]
         for r in db.execute(
@@ -214,15 +205,8 @@ def health(db, s, now, actor):
         model_failures=failures,
         groups=groups,
         jobs=jobs,
-        monthly=dict(
-            month=now[:7],
-            enforced=False,
-            known_usd=str(
-                sum((Decimal(c["fee_usd"]) for c in monthly if c["fee_usd"]), Decimal(0))
-            ),
-            sources=dict(Counter(c["fee_source"] for c in monthly)),
-            unknown=sum(c["fee_usd"] is None for c in monthly),
-        ),
+        recovery=recovery.status(db) if allowed(db, actor, "query_bank", "*", now) else None,
+        monthly=monthly.summary(db, s, now),
         budgets={
             i: budget.balance(db, i, s.limits)
             for (i,) in db.execute("select distinct invoice_id from allowance")

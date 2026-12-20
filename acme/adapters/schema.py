@@ -455,3 +455,26 @@ case actor_id when 'cfo' then 'export_executive' else 'export_audit' end,
 '*','0001-01-01T00:00:00+00:00',null
 from actor where actor_id in ('cfo','auditor');
 """
+
+RECOVERY = """
+create table monthly(call_id text primary key references allowance, instant text not null,
+ period text not null, zone text not null, revision integer not null, maximum_fee text) strict;
+create table recovery(snapshot text primary key, generation integer not null, cutoff integer not null, checked integer, issues text not null) strict;
+create table recovery_log(id integer primary key, actor text not null, recorded text not null, evidence text not null) strict;
+"""
+for table in ("monthly", "recovery_log"):
+    RECOVERY += prohibit(table, "update") + prohibit(table, "delete")
+
+FENCE = """
+create table ownership(id integer primary key check(id=1), location text not null, generation integer not null) strict;
+create table backup_registry(digest text primary key,location text not null) strict;
+create table highwater(id integer primary key, sequence integer not null) strict;
+insert into highwater select 1,coalesce(max(sequence),0) from journal;
+create trigger watermark after insert on journal begin update highwater set sequence=new.sequence; end;
+"""
+
+FENCE += (
+    prohibit("ownership", "delete")
+    + prohibit("backup_registry", "update")
+    + prohibit("backup_registry", "delete")
+)

@@ -15,10 +15,12 @@ from acme.adapters.schema import (
     BLIND,
     CONTROLS,
     EXPORTS,
+    FENCE,
     INTAKE,
     INVENTORY,
     OPERATIONS,
     PAYMENTS,
+    RECOVERY,
     REPORTING,
     SCHEDULE,
     SUPPORT,
@@ -65,8 +67,9 @@ MIGRATIONS = {
         BLIND,
         REPORTING,
         EXPORTS,
+        RECOVERY,
     ),
-    "bank": (BASE, BANK),
+    "bank": (BASE, BANK, FENCE),
     "inventory": (BASE, INVENTORY),
 }
 
@@ -104,6 +107,33 @@ def script(db, sql):
 class Stores:
     root: Path
 
+    def bank_path(self):
+        binding = self.root / ".authority"
+        if binding.is_symlink():
+            raise ValueError
+        if not binding.exists():
+            return self.root / "bank.db"
+        path = Path(binding.read_text())
+        if (
+            not path.is_absolute()
+            or path.name != "bank.db"
+            or path.resolve() != path
+            or not path.is_file()
+            or (self.root / "bank.db").exists()
+        ):
+            raise ValueError
+        return path
+
+    def owns(self, bank):
+        row = bank.execute("select location,generation from ownership").fetchone()
+        if not row or row[0] != self.location():
+            return False
+        with self.connect() as app:
+            if app.execute("pragma user_version").fetchone()[0] < 18:
+                return row[1] == 1
+            generation = app.execute("select generation from recovery").fetchone()
+            return row[1] == (generation[0] if generation else 1)
+
     @contextmanager
     def lock(self, timeout=3):
         path = self.root / ".eligibility.lock"
@@ -125,8 +155,15 @@ class Stores:
     def connect(self, name="app", *, create=False):
         if name not in MIGRATIONS:
             raise ValueError("unknown store")
-        path = self.root / f"{name}.db"
-        if path.is_symlink():
+        path = self.bank_path() if name == "bank" else self.root / f"{name}.db"
+        if (
+            path.is_symlink()
+            or path.exists()
+            and path.stat().st_nlink != 1
+            or any(
+                Path(str(path) + suffix).is_symlink() for suffix in ("-wal", "-shm", "-journal")
+            )
+        ):
             raise ValueError("unsafe database")
         with closing(
             sqlite3.connect(
@@ -153,7 +190,7 @@ class Stores:
     def location(self):
         from hashlib import sha256
 
-        paths = [self.root / name for name in ("app.db", "bank.db")]
+        paths = [self.root / "app.db", self.bank_path()]
         return sha256(
             str([(str(p), p.stat().st_dev, p.stat().st_ino) for p in paths]).encode()
         ).hexdigest()
@@ -165,10 +202,26 @@ class Stores:
             if marker.is_symlink():
                 raise ValueError("unsafe workspace marker")
             initialized = marker.exists()
+            if (
+                (self.root / ".restoring").exists()
+                or not initialized
+                and (self.root / ".authority").exists()
+            ):
+                raise ValueError("incomplete restore")
+            if initialized and (self.root / ".authority").exists():
+                with self.connect() as app:
+                    if (
+                        app.execute("select location from dispatch_control").fetchone()[0]
+                        != self.location()
+                    ):
+                        raise ValueError("restored workspace requires reconciliation")
             if initialized:
                 identity = marker.read_text()
                 if not identity or any(
-                    not (self.root / f"{name}.db").is_file() for name in MIGRATIONS
+                    not (
+                        self.bank_path() if name == "bank" else self.root / f"{name}.db"
+                    ).is_file()
+                    for name in MIGRATIONS
                 ):
                     raise ValueError("incomplete workspace")
             for name, migrations in MIGRATIONS.items():
@@ -212,6 +265,10 @@ class Stores:
                                 db.execute(
                                     "insert into workspace values(?,?,?)",
                                     (identity, name, settings.mode),
+                                )
+                            if name == "bank" and sql == FENCE:
+                                db.execute(
+                                    "insert into ownership values(1,?,1)", (self.location(),)
                                 )
                             if version == 2 and name == "app":
                                 seed(db, settings.policy)

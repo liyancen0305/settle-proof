@@ -360,6 +360,17 @@ class Service:
                     command_id,
                     cid,
                 )
+            from acme.application import recovery
+
+            if isinstance(command, recovery.Maintenance):
+                return recovery.execute(
+                    self,
+                    actor,
+                    recovery.Maintenance.model_validate(command),
+                    expected_revision,
+                    command_id,
+                    cid,
+                )
             if isinstance(command, controls.COMMANDS):
                 if self.app.settings.mode == Mode.REPLAY or self.app.settings.profile != "demo":
                     return error("DENIED", cid)

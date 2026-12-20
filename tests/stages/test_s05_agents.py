@@ -45,7 +45,16 @@ def no_release(app):
     with app.stores.connect("bank") as db:
         assert {
             r[0] for r in db.execute("select name from sqlite_master where type='table'")
-        } == {"migration", "workspace", "ledger", "transfer", "journal"}
+        } == {
+            "migration",
+            "workspace",
+            "ledger",
+            "transfer",
+            "journal",
+            "ownership",
+            "highwater",
+            "backup_registry",
+        }
         assert not db.execute("select 1 from transfer").fetchone()
         assert not db.execute("select 1 from journal").fetchone()
     assert not scalar(

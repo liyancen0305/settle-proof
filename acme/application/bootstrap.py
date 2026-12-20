@@ -85,7 +85,9 @@ class Application:
 
     @property
     def bank_db(self) -> Path:
-        return self.root / "bank.db"
+        from acme.adapters.storage import Stores
+
+        return Stores(self.root).bank_path()
 
     @property
     def inventory_db(self) -> Path:

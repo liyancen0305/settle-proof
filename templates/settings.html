@@ -2,13 +2,13 @@
 {% macro keys(rev) %}<input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="command_id" value="{{ new_key() }}"><input type="hidden" name="revision" value="{{ rev }}"><label>Reason<input name="reason" required maxlength="300"></label>{% endmacro %}
 {% block content %}
 <h1 id="title">Settings</h1>
-{% set labels=dict(l1_ceiling='L1 ceiling · USD cents',l2_ceiling='VP threshold · USD cents',sample_rate='Sampling · basis points',buffer_days='Global buffer · business days',risk='Risk floor · level',exception_floor='Exception floor · level',pilot='Pilot stage',cohort='Supplier ID',soft='Soft limit · tokens per invoice',sla_hours='Service target · hours',hard='Hard limit · tokens per invoice') %}
+{% set labels=dict(monthly_usd='Monthly maximum · USD',monthly_mode='Monthly mode · Monitor or Enforce',l1_ceiling='L1 ceiling · USD cents',l2_ceiling='VP threshold · USD cents',sample_rate='Sampling · basis points',buffer_days='Global buffer · business days',risk='Risk floor · level',exception_floor='Exception floor · level',pilot='Pilot stage',cohort='Supplier ID',soft='Soft limit · tokens per invoice',sla_hours='Service target · hours',hard='Hard limit · tokens per invoice') %}
 {% for area,section in d.items() %}
 <h2>{{ 'Emergency controls' if area=='operate' else area|capitalize ~ ' configuration' }}</h2>
 <p>Effective revision {{ section.revision }}</p>
 {% if area=='operate' %}
 <form method="post" action="/api/v1/automation/pause">{{ keys(section.revision) }}<button>Pause automation</button></form>
-{% if section.current %}<form method="post" action="/api/v1/automation/resume-requests">{{ keys(section.revision) }}<label>Recovery evidence<input name="evidence" required></label><button>Request resume</button></form>{% endif %}
+{% if section.blocked %}<p>Resume blocked pending reconciliation</p>{% elif section.current %}<form method="post" action="/api/v1/automation/resume-requests">{{ keys(section.revision) }}<label>Recovery evidence<input name="evidence" required></label><button>Request resume</button></form>{% endif %}
 {% else %}
 <table><thead><tr><th>Setting</th><th>Current</th></tr></thead><tbody>{% for k,v in section.current.items() %}<tr><td>{{ labels[k] }}</td><td>{{ v if v!=none else "Unset" }}</td></tr>{% endfor %}</tbody></table>
 {% if area=='business' %}<p>Assisted, Limited or Expanded · Supplier ID such as S05 or all for Expanded. Grant format is actor, permission and grant or revoke separated by spaces. A reviewed buffer requires explicit activation. Existing schedules keep their original dates.</p>{% endif %}
@@ -27,7 +27,7 @@
 <form method="post" action="/api/v1/settings/changes/{{ r.id }}/activate">{{ keys(r.base) }}<button>Activate reviewed buffer</button></form>
 {% endif %}
 {% if r.stale %}<p class="finding">Stale revision. Submit a new request.</p>
-{% elif pending and r.actor!=user.actor %}
+{% elif pending and r.actor!=user.actor and not section.blocked %}
 <form method="post" action="/api/v1/{{ 'automation/resume-requests' if area=='operate' else 'settings/changes' }}/{{ r.id }}/review">
 {% if area=='operate' %}<input type="hidden" name="evidence" value="{{ r.evidence }}"><strong>Review resume</strong>{% else %}<input type="hidden" name="area" value="{{ area }}">{% endif %}
 {{ keys(r.base) }}<button name="verdict" value="approve">{{ 'Approve resume' if area=='operate' else 'Approve change' }}</button><button name="verdict" value="reject">Reject</button></form>
