@@ -199,3 +199,29 @@ VALIDATION += prohibit("payee_binding", "delete") + prohibit(
 VALIDATION += prohibit("match_case", "delete") + prohibit(
     "match_case", "update of case_id,a,av,b,bv"
 )
+
+AGENTS = f"""
+create table agent_state(run_id text primary key references run,{SUBJECT},
+ validation_ref text not null,context text not null check(json_valid(context)),
+ role text not null,pass_number integer not null default 1,repair integer not null default 0,
+ used integer not null default 0,role_used integer not null default 0,
+ reason text,unique(invoice_id,version,validation_ref),
+ foreign key(invoice_id,version,run_id) references run(invoice_id,version,run_id),
+ foreign key(invoice_id,version,validation_ref) references validation_pass(invoice_id,version,ref)) strict;
+create table agent_turn(turn_id text primary key,run_id text not null references agent_state,
+ checkpoint integer not null,role text not null,pass_number integer not null,repair integer not null,
+ started text not null, unique(run_id,checkpoint)) strict;
+create table tool_reservation(turn_id text primary key references agent_turn,
+ request text not null check(json_valid(request)),remaining integer not null) strict;
+create table tool_call(turn_id text primary key references tool_reservation,
+ status text not null,duration_ns integer not null,reference text unique not null,
+ result text not null check(json_valid(result))) strict;
+create table verification_intent({SUBJECT},finding_id text not null,party text not null,
+ turn_id text not null references agent_turn,primary key(invoice_id,version,finding_id,party),
+ foreign key(invoice_id,version,finding_id) references finding(invoice_id,version,finding_id)) strict;
+create table stale_turn(turn_id text references agent_turn,generation integer,recorded_at text not null,
+ primary key(turn_id,generation)) strict;
+create index agent_sources on evidence(run_id,pass_number);
+"""
+for table in "agent_turn tool_reservation tool_call verification_intent stale_turn".split():
+    AGENTS += prohibit(table, "update") + prohibit(table, "delete")

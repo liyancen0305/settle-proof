@@ -1,0 +1,336 @@
+"""One synchronous command advances at most one durable turn."""
+
+import fcntl
+import json
+from hashlib import sha256
+from typing import Literal
+
+from pydantic import ValidationError
+
+from acme.adapters.storage import Stale, advance, opaque
+from acme.agents import contracts as c
+from acme.application.agent_evidence import Registry
+from acme.application.intake import verify_original
+from acme.application.service import Command, Request, allowed, error, freeze, project
+from acme.domain.records import Checkpoint
+
+
+class AgentTurn(Command):
+    kind: Literal["agent_turn"] = "agent_turn"
+    reason: Literal["PROCESS"] = "PROCESS"
+
+
+def load(db, run):
+    return db.execute(
+        "select * from run join agent_state using(run_id,invoice_id,version) where run_id=?",
+        (run,),
+    ).fetchone()
+
+
+def permitted(db, service, actor, cmd):
+    return all(
+        allowed(db, actor, cap, cmd.invoice_id, service._now())
+        for cap in ("read", "evidence", "verify")
+    )
+
+
+def current(db, service, cmd, revision):
+    row = db.execute(
+        """select p.ref,d.digest,d.document_id from invoice i join invoice_version v using(invoice_id)
+      join document d using(document_id) join validation_pass p using(invoice_id,version)
+      where invoice_id=? and version=? and current_version=version and row_version=? and v.state='DRAFT'
+      and i.workflow in ('INGESTED','EXTRACTING','VALIDATING','REVIEWING','PENDING_VERIFICATION')
+      order by p.rowid desc limit 1""",
+        (cmd.invoice_id, cmd.version, revision),
+    ).fetchone()
+    if not row:
+        raise Stale
+    verify_original(db, service.app.root, row["document_id"])
+    return row
+
+
+def execute(service, actor, command, revision, key, cid):
+    cmd = AgentTurn.model_validate(command)
+    Request(command_id=key, expected_revision=revision)
+    fingerprint = sha256(f"{cmd.model_dump_json()}:{revision}".encode()).hexdigest()
+    path = service.app.root / f".run-{cmd.invoice_id}.lock"
+    if path.is_symlink():
+        raise ValueError
+    with service.stores.write() as db:
+        if not permitted(db, service, actor, cmd):
+            return service._deny(db, actor, cid)
+    with path.open("ab") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Stale from None
+        return Coordinator(service, actor, cmd, revision, key, cid, fingerprint).step()
+
+
+class Coordinator:
+    def __init__(self, service, actor, cmd, revision, key, cid, fingerprint):
+        self.service = service
+        self.actor = actor
+        self.cmd = cmd
+        self.revision = revision
+        self.key = key
+        self.cid = cid
+        self.fingerprint = fingerprint
+        self.policy = service.app.settings.policy
+        self.subject = (cmd.invoice_id, cmd.version)
+
+    def start(self, db):
+        now = self.service._now()
+        if not permitted(db, self.service, self.actor, self.cmd):
+            return self.service._deny(db, self.actor, self.cid)
+        prior = db.execute(
+            "select * from command_result where actor_id=? and command_id=?",
+            (self.actor, self.key),
+        ).fetchone()
+        if prior:
+            if prior["fingerprint"] != self.fingerprint:
+                return error("CONFLICT", self.cid)
+            return project(db, self.actor, now, prior["result_ref"], prior["event_id"])
+        row = current(db, self.service, self.cmd, self.revision)
+        existing = db.execute(
+            "select run_id from agent_state where validation_ref=?", (row["ref"],)
+        ).fetchone()
+        owner = opaque()
+        if existing:
+            run = existing[0]
+            db.execute(
+                "update run set owner=?,generation=generation+1 where run_id=?", (owner, run)
+            )
+        else:
+            run = opaque()
+            ctx = c.RunContext(
+                invoice_id=self.cmd.invoice_id,
+                version=self.cmd.version,
+                run_id=run,
+                row_version=self.revision,
+                validation_ref=row["ref"],
+                digest=row["digest"],
+                inventory=json.loads(
+                    db.execute(
+                        "select report from validation_pass where ref=?", (row["ref"],)
+                    ).fetchone()[0]
+                )["inventory"]["ref"],
+                policy=self.policy.revision,
+                prompts={r: r + "-v1" for r in c.RESULTS},
+            )
+            db.execute("insert into run values(?,?,?,?,1,0)", (run, *self.subject, owner))
+            db.execute(
+                "insert into agent_state(run_id,invoice_id,version,validation_ref,context,role) values(?,?,?,?,?,'Extraction')",
+                (run, *self.subject, row["ref"], ctx.model_dump_json()),
+            )
+        state = self.state = load(db, run)
+        self.ctx = c.RunContext.model_validate_json(state["context"])
+        if (
+            state["reason"]
+            or self.ctx.row_version + state["checkpoint"] != self.revision
+            or self.ctx.policy != self.policy.revision
+        ):
+            raise Stale
+        reg = self.reg = Registry(db, self.ctx, state["pass_number"], admit=not existing)
+        if (
+            reg.report.document_id != row["document_id"]
+            or reg.report.inventory.ref != self.ctx.inventory
+        ):
+            raise Stale
+        db.execute(
+            "insert into agent_turn values(?,?,?,?,?,?,?) on conflict(run_id,checkpoint) do nothing",
+            (
+                opaque(),
+                run,
+                state["checkpoint"],
+                state["role"],
+                state["pass_number"],
+                state["repair"],
+                now,
+            ),
+        )
+        self.turn = db.execute(
+            "select * from agent_turn where run_id=? and checkpoint=?",
+            (run, state["checkpoint"]),
+        ).fetchone()
+        self.tid = self.turn["turn_id"]
+        if not existing:
+            if "PROMPT_INJECTION" in reg.findings.values() or reg.screen(db):
+                return self.finish(db, "Admission", "PROMPT_INJECTION")
+            if reg.matches:
+                return self.finish(db, "Admission", reg.matches[0])
+            if reg.report.inventory.outage:
+                return self.finish(db, "Admission", "INVENTORY_UNAVAILABLE")
+        saved = db.execute(
+            "select request from tool_reservation where turn_id=?", (self.tid,)
+        ).fetchone()
+        if saved:
+            return self.tool(db, c.ToolRequest.model_validate_json(saved[0]))
+        if self.service.model is None:
+            return self.finish(db, state["role"], "MODEL_UNAVAILABLE")
+        return None
+
+    def stale(self, db):
+        updated = load(db, self.ctx.run_id)
+        try:
+            row = current(db, self.service, self.cmd, self.revision)
+            if (
+                updated == self.state
+                and row["ref"] == self.ctx.validation_ref
+                and permitted(db, self.service, self.actor, self.cmd)
+            ):
+                return False
+        except Stale:
+            pass
+        db.execute(
+            "insert or ignore into stale_turn values(?,?,?)",
+            (self.tid, self.state["generation"], self.service._now()),
+        )
+        return True
+
+    def step(self):
+        with self.service.stores.write() as db:
+            prior = self.start(db)
+            if prior:
+                return prior
+        role = self.state["role"]
+        try:
+            raw = self.service.model.turn(self.reg.packet(self.turn, self.policy))
+        except Exception:
+            with self.service.stores.write() as db:
+                if self.stale(db):
+                    return error("STALE", self.cid)
+                return self.finish(db, role, "MODEL_FAILURE")
+        with self.service.stores.write() as db:
+            if self.stale(db):
+                return error("STALE", self.cid)
+            db.execute("savepoint response")
+            try:
+                result = c.parse(role, raw)
+                if not isinstance(result, c.ToolRequest):
+                    reason = self.reg.advice(db, result)
+                    return self.finish(
+                        db,
+                        role,
+                        reason,
+                        advice=None if result.security else result.model_dump(),
+                    )
+                self.reg.authorize(role, result)
+            except c.Denied:
+                db.execute("rollback to response")
+                return self.finish(db, "Denied", "TOOL_DENIED", count=True)
+            except (ValidationError, ValueError, TypeError, RecursionError, OverflowError):
+                db.execute("rollback to response")
+                if self.state["repair"]:
+                    return self.finish(db, "Invalid", "INVALID_RESPONSE")
+                return self.finish(db, "Repair", None)
+            remaining = min(
+                self.ctx.run_limit - self.state["used"],
+                self.ctx.role_limit - self.state["role_used"],
+            )
+            if remaining <= 0:
+                return self.finish(db, "Limit", "TOOL_LIMIT", count=True)
+            db.execute(
+                "insert into tool_reservation values(?,?,?)",
+                (self.tid, result.model_dump_json(), remaining - 1),
+            )
+        with self.service.stores.write() as db:
+            if self.stale(db):
+                return error("STALE", self.cid)
+            return self.tool(db, result)
+
+    def tool(self, db, request):
+        data = self.reg.dispatch(db, self.turn, request, self.policy)
+        return self.finish(db, "Tool", None, count=True, tool=data)
+
+    def finish(self, db, stage, reason, *, count=False, **details):
+        state = self.state
+        run = self.ctx.run_id
+        before = db.execute(
+            "select after_ref from audit_event where invoice_id=? and version=? order by event_id desc limit 1",
+            self.subject,
+        ).fetchone()[0]
+        role = state["role"]
+        roles = list(c.RESULTS)
+        next_role = role
+        if not reason and stage in roles:
+            next_role = roles[roles.index(role) + 1]
+        used = state["used"] + int(count)
+        local = state["role_used"] + int(count) if role == next_role else 0
+        now = self.service._now()
+        payload = dict(
+            turn_id=self.tid,
+            role=role,
+            stage=stage,
+            next_role=None if reason else next_role,
+            reason=reason,
+            owner=(
+                "IT"
+                if reason in {"MODEL_FAILURE", "MODEL_UNAVAILABLE", "INVENTORY_UNAVAILABLE"}
+                else "AP"
+            )
+            if reason
+            else None,
+            not_reached=(
+                roles[roles.index(role) + (stage == role and bool(details.get("advice"))) :]
+                + ["Policy"]
+            )
+            if reason
+            else [],
+            used=used,
+            role_used=local,
+            at=now,
+            **details,
+        )
+        step = Checkpoint(
+            invoice_id=self.cmd.invoice_id,
+            version=self.cmd.version,
+            run_id=run,
+            owner=state["owner"],
+            generation=state["generation"],
+            expected=state["checkpoint"],
+            stage=stage if stage in roles else stage + "_" + self.tid,
+            pass_number=state["pass_number"],
+        )
+        advance(db, step, payload)
+        db.execute(
+            "update agent_state set role=?,used=?,role_used=?,repair=?,reason=? where run_id=?",
+            (next_role, used, local, stage == "Repair", reason, run),
+        )
+        workflow = {"Extraction": "EXTRACTING", "Validation": "VALIDATING"}.get(
+            next_role, "REVIEWING"
+        )
+        if reason or self.reg.report.holds:
+            workflow = "PENDING_VERIFICATION"
+        if (
+            db.execute(
+                "update invoice set workflow=?,row_version=row_version+1 where invoice_id=? and current_version=? and row_version=?",
+                (workflow, *self.subject, self.revision),
+            ).rowcount
+            != 1
+        ):
+            raise Stale
+        after = freeze(db, self.cmd.invoice_id)
+        event = db.execute(
+            """insert into audit_event(recorded_at,entity,subject,invoice_id,version,actor_kind,actor_id,action,reason,correlation_id,command_id,run_id,policy,before_ref,after_ref,mode,provenance,sensitivity)
+        values(?,'run',?,?,?,'Synthetic',?,?,?,?,?,?,?,?,?,'offline','Synthetic','internal')""",
+            (
+                now,
+                run,
+                *self.subject,
+                self.actor,
+                "agent." + stage,
+                reason or stage,
+                self.cid,
+                self.key,
+                run,
+                self.ctx.policy,
+                before,
+                after,
+            ),
+        ).lastrowid
+        db.execute(
+            "insert into command_result values(?,?,?,?,?)",
+            (self.actor, self.key, self.fingerprint, after, event),
+        )
+        return project(db, self.actor, now, after, event)

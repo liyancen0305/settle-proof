@@ -8,6 +8,7 @@ from hashlib import sha256
 from pydantic import Field, ValidationError
 
 from acme.adapters.storage import Stale, Stores, advance, opaque
+from acme.agents.contracts import ModelPort
 from acme.application.bootstrap import Mode, Settings, bootstrap
 from acme.domain.records import NOT_CREATED, Checkpoint, Key, Record, Subject
 
@@ -117,6 +118,32 @@ def freeze(db, invoice_id):
                 (*report(db, validation[0]).holds, *(m["code"] for m in facts["matches"]))
             )
         )
+    stage = db.execute(
+        """select r.run_id,r.checkpoint,s.pass_number,s.result from run r
+    join stage_result s on s.run_id=r.run_id and s.checkpoint=r.checkpoint
+    where r.invoice_id=? and r.version=? and json_type(s.result,'$.turn_id')='text' order by s.rowid desc limit 1""",
+        subject,
+    ).fetchone()
+    if stage:
+        facts["agent"] = dict(
+            run_id=stage[0], checkpoint=stage[1], pass_number=stage[2], **json.loads(stage[3])
+        )
+        if reason := facts["agent"]["reason"]:
+            facts["holds"] = list(dict.fromkeys([*facts.get("holds", []), reason]))
+    security = [
+        dict(r)
+        for r in db.execute(
+            """select s.occurrence_id,s.finding_id,s.evidence_id,s.digest,s.start,s.end,s.reason,e.locator,f.severity,f.blocking
+    from security_occurrence s join evidence e using(evidence_id) join finding f using(finding_id)
+    where s.invoice_id=? and s.version=? and f.active=1 order by s.rowid""",
+            subject,
+        )
+    ]
+    if security:
+        for entry in security:
+            entry["locator"] = json.loads(entry["locator"])
+        facts["security"] = security
+        facts["holds"] = list(dict.fromkeys([*facts.get("holds", []), "PROMPT_INJECTION"]))
     facts["payment"] = facts["payment"] or NOT_CREATED
     facts["lines"] = [
         dict(line)
@@ -148,6 +175,8 @@ def project(db, actor, now, ref, event):
         del facts["observations"], facts["document_id"], facts["lines"]
         facts.pop("validation_ref", None)
         facts.pop("matches", None)
+        facts.pop("agent", None)
+        facts.pop("security", None)
     elif "validation_ref" in facts:
         from acme.application.validation import report
 
@@ -155,11 +184,20 @@ def project(db, actor, now, ref, event):
     return Result(ref, event, facts)
 
 
-def compose(settings=None, clock=None, *, repository=Stores, handlers=None):
+def compose(
+    settings=None,
+    clock=None,
+    *,
+    repository=Stores,
+    handlers=None,
+    model: ModelPort | None = None,
+):
     settings = settings or Settings()
     app = bootstrap(settings, clock)
     stores = repository(app.root)
-    return Service(app, stores, stores.migrate(settings), dict(handlers or {}))
+    service = Service(app, stores, stores.migrate(settings), dict(handlers or {}))
+    service.model = model
+    return service
 
 
 class Service:
@@ -190,8 +228,19 @@ class Service:
         cid = opaque()
         try:
             actor = self._sessions.get(principal)
-            from acme.application import intake
+            from acme.application import coordinator, intake
 
+            if self.app.settings.mode == Mode.OFFLINE and (
+                isinstance(command, coordinator.AgentTurn)
+                or isinstance(command, dict)
+                and command.get("kind") == "agent_turn"
+            ):
+                try:
+                    return coordinator.execute(
+                        self, actor, command, expected_revision, command_id, cid
+                    )
+                except intake.MissingSource:
+                    return error("SOURCE_MISSING", cid)
             if self.app.settings.mode == Mode.OFFLINE and (
                 isinstance(command, (intake.Upload, intake.Classify))
                 or isinstance(command, dict)
