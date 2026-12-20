@@ -34,6 +34,7 @@ class Window(BaseModel):
             "due_unscheduled",
             "overdue",
             "pending_l3",
+            "outstanding",
             "unknown_payment",
             "missing_amount",
             "missing_due",
@@ -139,7 +140,7 @@ def cash(rows, start, end, asof, zone):
     groups = connected(rows)
     disputed = {i for g in groups for i in g}
     totals = dict.fromkeys(
-        "scheduled settled due_unscheduled overdue blocked due_7 plan_7 due_30 plan_30".split(),
+        "outstanding pending_l3_amount scheduled settled due_unscheduled overdue blocked due_7 plan_7 due_30 plan_30".split(),
         0,
     )
     counts = Counter()
@@ -182,8 +183,11 @@ def cash(rows, start, end, asof, zone):
         if paid:
             mark("confirmed")
             continue
+        mark("outstanding")
         if d["pending_l3"]:
             mark("pending_l3")
+            if d["amount_minor"] is not None:
+                totals["pending_l3_amount"] += d["amount_minor"]
         if d["blocked"]:
             mark("blocked")
         if due and first <= due < last and not plan:
@@ -450,6 +454,8 @@ def report(s, actor, scope, filters, cid):
                 d["buckets"].append("excluded_from_cash")
                 details.append(d)
         for d in details:
+            if finance:
+                d["business_number"] = rows[d["invoice_id"]]["facts"].get("invoice_number")
             d["report"] = dict(
                 start=start.isoformat(),
                 end_exclusive=end.isoformat(),
@@ -541,6 +547,7 @@ def report(s, actor, scope, filters, cid):
                 d["attention"] = bool(
                     set(d["buckets"])
                     - {
+                        "outstanding",
                         "scheduled",
                         "settled",
                         "confirmed",

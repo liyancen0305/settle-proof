@@ -52,6 +52,7 @@ def executive(data):
 
 
 def install(app, service):
+    @app.get("/exports/{name}.pdf")
     @app.get("/exports/{name}.csv")
     def download(request: Request, name: str):
         current = app.state.session(request)
@@ -72,6 +73,17 @@ def install(app, service):
         }:
             raise Problem(422)
         result = query(service, current, kind=kind, download=True, **dict(params))
+        if request.url.path.endswith(".pdf"):
+            from acme.entrypoints.reports import report_pdf
+
+            return Response(
+                report_pdf(name, result),
+                media_type="application/pdf",
+                headers={
+                    "Content-Disposition": f'attachment; filename="acme-{name}.pdf"',
+                    "Cache-Control": "private, no-store",
+                },
+            )
         return Response(
             encode(result),
             media_type="text/csv",
