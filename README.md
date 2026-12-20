@@ -25,7 +25,7 @@ The importer requires an empty or identical destination under `data/invoices/` a
 ```sh
 .venv/bin/python tools/import_samples.py --verify-only
 .venv/bin/python main.py --help
-.venv/bin/python tools/check.py --through 11
+.venv/bin/python tools/check.py --through 13
 ```
 
 The gate runs Ruff and pytest with socket denial and deadlines. The intentional blocked socket produces a warning. Add `--junit PATH` for a persistent XML report at a fresh path. Prefer an external directory or `.acme-local/` for local runs.
@@ -39,11 +39,15 @@ Seed an AP exception, then open [Acme Payables](http://127.0.0.1:8311/) after st
 .venv/bin/python main.py --serve --workspace .acme-local/demo --port 8311 --mode offline
 ```
 
-This demo assumes a trusted local machine. Anyone with local browser access can switch synthetic users. Start as editor, open an invoice and compare its receipt ID and cutoff with the CLI. Use **Demo user** and **Switch user** to change perspectives. On a phone open **Menu** first. IT sees exhausted jobs and settlement incidents. Human approval screens remain pending.
+This demo assumes a trusted local machine. Anyone with local browser access can switch synthetic users. Start as editor, open an invoice and compare its receipt ID and cutoff with the CLI. Use **Demo user** and **Switch user** to change perspectives. On a phone open **Menu** first. IT sees exhausted jobs and settlement incidents. Use **Approvals** as approver or VP to see the versions that need your decision.
 
 On Home or Invoices, use **Choose files** or drop PDF, TXT, CSV and JSON files, then **Submit invoices**. The limits are 10 MiB per file, 30 pages per PDF, 50 files and 50 MiB combined. An optional HTTPS Original Email link stays local until a person follows it. Bookmark **Batch results** for the ordered receipt. If the connection drops, resubmit the unchanged selection on the same page to recover the receipt. File acceptance alone never approves a payment.
 
 Open **Tasks** as editor to claim work, inspect an ambiguous document or compare a disputed pair. Open the original item to link a replacement. Switch to manager to assign by synthetic Staff ID (editor or manager for verification work). Reading **Notifications** leaves work open. A duplicate retires the redundant record, a revision uses the newer source for a fresh review and a distinct ruling separates the pair. Uncertain settlement requires lookup first.
+
+On a held version, choose a field to inspect its source. For a stock shortage, open verification with **Waiting On** set to `warehouse`. Record contacts with **Log Follow-up** and use **External reply** for evidence. No mail is sent. After an email or phone confirmation, request an exception expiring within seven days of that contact. Switch to manager to independently review it. Other holds still need their own resolution. A security investigation requires a response reference and an explicit conclusion for the highlighted passage.
+
+Use an independent approver after an edit. For $15,000, approve as AP first and switch to VP for the second step. **Approve & Next** commits one decision. A stale page asks for review and leaves the unsent reason on screen. Return requests more evidence. Reject closes the version. The demo samples zero basis points by default. The server still records the draw before automatic L1 approval.
 
 The worker continues eligible work on startup, including due simulated payments under the same demo policy as the CLI. It never supplies AP or VP decisions. Stop with Ctrl+C. Browser sessions expire on restart. Browser tests require loopback and Playwright Chromium from a local installation. Set `ACME_CHROMIUM` to a trusted installed executable if needed.
 

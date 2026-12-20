@@ -15,7 +15,7 @@ def recheck(db, reg):
         pinned.inventory,
         pinned.directory,
     )
-    if fresh != pinned or fresh.holds or reg.matches or reg.blockers:
+    if fresh != pinned or reg.holds or reg.matches or reg.blockers:
         return False
     peers = db.execute(
         """select report,p.ref from validation_pass p join invoice i using(invoice_id)

@@ -18,6 +18,7 @@ from acme.adapters.schema import (
     PAYMENTS,
     USAGE,
     VALIDATION,
+    VERIFICATION,
     WORK,
     prohibit,
 )
@@ -39,7 +40,19 @@ create table workspace(workspace_id text primary key,store text not null,mode te
     + prohibit("workspace", "delete")
 )
 MIGRATIONS = {
-    "app": (BASE, APP, INTAKE, VALIDATION, AGENTS, USAGE, APPROVAL, PAYMENTS, WORK, OPERATIONS),
+    "app": (
+        BASE,
+        APP,
+        INTAKE,
+        VALIDATION,
+        AGENTS,
+        USAGE,
+        APPROVAL,
+        PAYMENTS,
+        WORK,
+        OPERATIONS,
+        VERIFICATION,
+    ),
     "bank": (BASE, BANK),
     "inventory": (BASE, INVENTORY),
 }

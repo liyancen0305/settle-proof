@@ -47,6 +47,9 @@ class Registry:
         self.number = number
         self.subject = (ctx.invoice_id, ctx.version)
         self.report = validation.report(db, ctx.validation_ref)
+        from acme.application.verification import effective
+
+        self.holds = effective(db, self.subject, self.report.holds)
         self.doc = read_source(db, self.report.document_id)
         self.scope = dict(
             invoice_id=ctx.invoice_id,
@@ -347,8 +350,8 @@ class Registry:
                     "issue",
                 }:
                     raise ValueError
-            if self.report.holds:
-                return self.report.holds[0]
+            if self.holds:
+                return self.holds[0]
             if any(
                 f.blocking or f.missing or f.code == "PROMPT_INJECTION" for f in result.findings
             ):

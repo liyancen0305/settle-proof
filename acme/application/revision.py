@@ -62,3 +62,34 @@ def validate_successor(db, cmd, report, now):
         raise Stale
 
     validation.commit_pass(db, cmd.invoice_id, cmd.version + 1, report, now, reject_peer)
+
+
+def check_amount(db, service, cmd, now):
+    """Retain a conflicting human amount as a candidate only."""
+    from acme.documents.fields import Reading, extract
+
+    doc = db.execute(
+        "select document_id from invoice_version where invoice_id=? and version=?",
+        (cmd.invoice_id, cmd.version),
+    ).fetchone()[0]
+    try:
+        verify_original(db, service.app.root, doc)
+    except MissingSource:
+        raise Stale from None
+    parsed = read_source(db, doc)
+    fields = extract(parsed)
+    readings = fields.header.get("total", ())
+    if len(readings) != 1:
+        raise Stale
+    inventory = validation.pin(service, fields)
+    fresh = validation.assess(db, doc, parsed, fields, inventory, now)
+    if fresh.verified.amount_minor != cmd.amount_minor:
+        raw = f"{cmd.amount_minor // 100}.{cmd.amount_minor % 100:02d}"
+        changed = fields.model_copy(
+            update={
+                "header": fields.header
+                | {"total": (Reading(index=readings[0].index, raw=raw),)}
+            }
+        )
+        fresh = validation.assess(db, doc, parsed, changed, inventory, now)
+    return fresh

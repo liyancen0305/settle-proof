@@ -1,6 +1,7 @@
 """Trusted policy and decision transitions inside Service.execute's locked transaction."""
 
 import json
+import secrets
 from dataclasses import asdict
 from typing import Literal
 
@@ -8,10 +9,10 @@ from pydantic import Field, model_validator
 
 from acme.adapters.storage import Stale, opaque
 from acme.agents.contracts import ReviewResult, RunContext
-from acme.application import review, validation
+from acme.application import review, validation, verification
 from acme.application.agent_evidence import Registry
 from acme.application.bootstrap import Profile
-from acme.application.coordinator import load
+from acme.application.coordinator import interruptions, load
 from acme.application.intake import MissingSource, verify_original
 from acme.application.service import Command, grant, project
 from acme.domain.policy import route
@@ -32,6 +33,7 @@ class Revalidate(Command):
 
 
 class Decide(Command):
+    evidence_ids: list[Key] | None = None
     kind: Literal["decide"] = "decide"
     step: Literal["AP", "VP"]
     round_id: Key
@@ -47,6 +49,7 @@ class Decide(Command):
 
 
 class EditAmount(Command):
+    evidence_ids: list[Key] | None = None
     kind: Literal["edit_amount"] = "edit_amount"
     amount_minor: int = Field(gt=0, lt=2**63)
     source_invoice: Key | None = None
@@ -61,11 +64,13 @@ class Comment(Command):
 
 MODELS = {
     m.model_fields["kind"].default: m
-    for m in (Authorize, Revalidate, Decide, EditAmount, Comment)
+    for m in (Authorize, Revalidate, Decide, EditAmount, Comment, *verification.MODELS)
 }
 
 
 def capability(cmd):
+    if isinstance(cmd, verification.Review) and cmd.verdict != "withdraw":
+        return "exception"
     if isinstance(cmd, Decide):
         return "approve_" + cmd.step.lower()
     if isinstance(cmd, EditAmount):
@@ -228,7 +233,15 @@ def bundle_for(db, service, subject, run_id, now):
         raise Stale
     critique = ReviewResult.model_validate(event["advice"])
     _, details = review.assess(
-        db, reg, critique, policy, event["turn_id"], ctx.row_version + state["checkpoint"] - 1
+        db,
+        reg,
+        critique,
+        policy,
+        event["turn_id"],
+        ctx.row_version
+        + interruptions(db, ctx, h["expected_revision"])
+        + state["checkpoint"]
+        - 1,
     )
     if (
         details.get("handoff") != h
@@ -274,6 +287,7 @@ def bundle_for(db, service, subject, run_id, now):
             (row["canonical_id"],),
         )
     ]
+    exceptions = verification.exceptions(db, service, subject, now)
     path = route(
         policy,
         row["amount_minor"],
@@ -283,9 +297,42 @@ def bundle_for(db, service, subject, run_id, now):
         confirmed=True,
         action=event["final"]["action"],
         edited=bool(editors),
+        exception=bool(exceptions),
+        verified_exception=bool(exceptions),
     )
     if path.blockers or not row["due_date"]:
         raise Stale
+    route_data = asdict(path)
+    if (
+        path.disposition == "AUTO_APPROVED"
+        and db.execute("pragma user_version").fetchone()[0] >= 11
+    ):
+        rate = service.sample_rate
+        if type(rate) is not int or not 0 <= rate <= 10000:
+            raise Stale
+        sample = db.execute(
+            "select draw,rate from sample where invoice_id=? and version=?", subject
+        ).fetchone()
+        if not sample:
+            sample = (secrets.randbelow(10000), rate)
+            db.execute("insert into sample values(?,?,?,?)", (*subject, *sample))
+        draw, original = sample
+        prior = db.execute(
+            "select max(rate) from scrutiny where invoice_id=? and version=?", subject
+        ).fetchone()[0]
+        if draw < rate and draw >= original and prior is None:
+            db.execute("insert into scrutiny values(?,?,?)", (*subject, rate))
+            prior = rate
+        route_data.update(
+            draw=draw, rate=original, sampled=draw < original or prior is not None
+        )
+        if route_data["sampled"]:
+            route_data.update(
+                disposition="WAIT_AP",
+                obligations=("AP",),
+                owner="AP",
+                reasons=(*path.reasons, "SAMPLED"),
+            )
     return dict(
         canonical_id=row["canonical_id"],
         handoff=h,
@@ -293,9 +340,9 @@ def bundle_for(db, service, subject, run_id, now):
         proposal=event["final"],
         mode=ctx.mode,
         pilot=ctx.pilot,
-        exceptions=[],
+        exceptions=exceptions,
         editors=editors,
-        route=asdict(path),
+        route=route_data,
     )
 
 
@@ -349,11 +396,30 @@ def revalidate(db, service, invoice, version, round_id, now, *, for_decision=Fal
         (invoice, version, workflow_name),
     ).fetchone():
         return "WORKFLOW_CHANGED"
+    if json.loads(r["bundle"])["exceptions"]:
+        try:
+            verification.exceptions(db, service, (invoice, version), now)
+        except Stale:
+            return "EXCEPTION_INVALID"
     try:
         current = bundle_for(db, service, (invoice, version), r["run_id"], now)
     except (Stale, MissingSource, ValueError, KeyError, IndexError):
         return "VERIFICATION_REQUIRED"
+    # Pre-sampling stores gain a durable draw on first use. Compare all original basis fields.
+    if (
+        current["route"].get("sampled") is False
+        and "draw" not in json.loads(r["bundle"])["route"]
+    ):
+        for field in ("draw", "rate", "sampled"):
+            del current["route"][field]
     if json.dumps(current) != r["bundle"] or r["level"] != current["route"]["effective"]:
+        prior = json.loads(r["bundle"])
+        if (
+            r["state"] == "AUTO_APPROVED"
+            and current["route"].get("sampled")
+            and json.dumps(current | {"route": prior["route"]}) == r["bundle"]
+        ):
+            return "SAMPLE_REQUIRED"
         return "BASIS_CHANGED"
     steps = current["route"]["obligations"]
     records = decisions(db, round_id)
@@ -382,6 +448,20 @@ def revalidate(db, service, invoice, version, round_id, now, *, for_decision=Fal
     return None
 
 
+def invalidate(db, service, r, problem, now):
+    transition(db, r, "INVALIDATED", problem)
+    subject = (r["invoice_id"], r["version"])
+    if problem == "GRANT_INVALID":
+        open_round(db, json.loads(r["bundle"]), now)
+    elif problem == "SAMPLE_REQUIRED":
+        open_round(db, bundle_for(db, service, subject, r["run_id"], now), now)
+    elif problem == "EXCEPTION_INVALID":
+        db.execute(
+            "update finding set active=1,disposition=null where invoice_id=? and version=? and disposition='EXCEPTION'",
+            subject,
+        )
+
+
 def transition(db, r, state, reason):
     db.execute(
         "update approval_round set state=?,reason=? where round_id=?",
@@ -393,6 +473,32 @@ def transition(db, r, state, reason):
 def apply(db, service, cmd, actor, now, revision, record):
     subject = (cmd.invoice_id, cmd.version)
     r = latest(db, subject)
+    if isinstance(cmd, verification.MODELS):
+        verification.apply(db, service, cmd, actor, now, revision)
+        if (
+            r
+            and r["state"] == "INVALIDATED"
+            and r["reason"] == "EXCEPTION_INVALID"
+            and isinstance(cmd, verification.Review)
+            and cmd.verdict == "approve"
+            and not db.execute(
+                "select 1 from finding where invoice_id=? and version=? and active and blocking",
+                subject,
+            ).fetchone()
+        ):
+            open_round(db, bundle_for(db, service, subject, r["run_id"], now), now)
+        return None, None
+    if isinstance(cmd, (Decide, EditAmount)) and cmd.evidence_ids is not None:
+        if not cmd.evidence_ids or any(
+            not db.execute(
+                "select 1 from evidence where invoice_id=? and version=? and evidence_id=?",
+                (*subject, e),
+            ).fetchone()
+            for e in cmd.evidence_ids
+        ):
+            raise ValueError
+        if isinstance(cmd, EditAmount):
+            verification.save(db, cmd, actor, now, revision)
     if isinstance(cmd, Authorize):
         if (
             r
@@ -436,6 +542,8 @@ def apply(db, service, cmd, actor, now, revision, record):
         report = (
             revisions.correction(db, service, cmd, actor, now, record)
             if cmd.source_invoice
+            else revisions.check_amount(db, service, cmd, now)
+            if cmd.evidence_ids
             else None
         )
         record(
@@ -468,7 +576,8 @@ def apply(db, service, cmd, actor, now, revision, record):
         )
         if report:
             revisions.validate_successor(db, cmd, report, now)
-            return None, None
+            if report.verified.amount_minor == cmd.amount_minor:
+                return None, None
         db.execute(
             """insert into finding(finding_id,invoice_id,version,code,severity,blocking)
         values(?,?,?,'EDIT_REVALIDATION_REQUIRED','HIGH',1)""",
@@ -492,12 +601,12 @@ def apply(db, service, cmd, actor, now, revision, record):
         raise Stale
     problem = revalidate(db, service, *subject, cmd.round_id, now, for_decision=waiting)
     if problem:
-        transition(db, r, "INVALIDATED", problem)
-        if problem == "GRANT_INVALID":
-            open_round(db, json.loads(r["bundle"]), now)
+        invalidate(db, service, r, problem, now)
         return run, problem
     if isinstance(cmd, Revalidate):
         return run, None
+    if cmd.evidence_ids:
+        verification.save(db, cmd, actor, now, revision)
     g = grant(db, actor, capability(cmd), cmd.invoice_id, now)
     db.execute(
         "insert into decision values(?,?,?,?,?,?,?,?,?,?,?,?,?)",

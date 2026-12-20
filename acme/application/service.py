@@ -84,6 +84,20 @@ def grant(db, actor, capability, subject, now, grant_id=None):
         ).fetchone()
     ):
         return False
+    if (
+        capability == "approve_ap"
+        and db.execute("pragma user_version").fetchone()[0] >= 11
+        and db.execute(
+            """select 1 from invoice i join sample s using(invoice_id)
+        where i.invoice_id=? and i.current_version=s.version
+        and (s.draw<s.rate or exists(select 1 from scrutiny t where t.invoice_id=s.invoice_id and t.version=s.version))
+        and (exists(select 1 from audit_event e where e.invoice_id=i.invoice_id and e.action='intake.draft_created' and e.actor_id=?)
+          or exists(select 1 from case_entry c where c.invoice_id=i.invoice_id and c.version=s.version
+          and c.actor=? and json_extract(c.data,'$.kind')='clear_security'))""",
+            (subject, actor, actor),
+        ).fetchone()
+    ):
+        return False
     return db.execute(
         """select g.* from grant_record g where actor_id=? and capability=? and scope in ('*',?)
         and valid_from<=? and (valid_until is null or valid_until>?)
@@ -105,6 +119,7 @@ def freeze(db, invoice_id):
     if not row:
         raise Stale
     from acme.application.validation import open_cases, report
+    from acme.application.verification import effective
 
     facts = dict(row)
     subject = (invoice_id, row["version"])
@@ -117,7 +132,10 @@ def freeze(db, invoice_id):
         facts["matches"] = open_cases(db, *subject)
         facts["holds"] = list(
             dict.fromkeys(
-                (*report(db, validation[0]).holds, *(m["code"] for m in facts["matches"]))
+                (
+                    *effective(db, subject, report(db, validation[0]).holds),
+                    *(m["code"] for m in facts["matches"]),
+                )
             )
         )
     stage = db.execute(
@@ -130,6 +148,10 @@ def freeze(db, invoice_id):
         facts["agent"] = dict(
             run_id=stage[0], checkpoint=stage[1], pass_number=stage[2], **json.loads(stage[3])
         )
+        if db.execute(
+            "select 1 from agent_state where run_id=? and reason is null", (stage[0],)
+        ).fetchone():
+            facts["agent"]["reason"] = None
         if reason := facts["agent"]["reason"]:
             facts["holds"] = list(dict.fromkeys([*facts.get("holds", []), reason]))
     security = [
@@ -255,6 +277,9 @@ class Service:
         self.workspace_id = workspace_id
         self._handlers = handlers
         self._sessions = {}
+        self.sample_rate = 0
+        self.exception_days = 7 if app.settings.profile == "demo" else None
+        self.exception_channels = ("email", "phone")
 
     def fixture(self, actor):
         """Trusted local composition only. Never pass client-supplied IDs here."""
@@ -506,6 +531,14 @@ class Service:
         cid = opaque()
         try:
             actor = self._sessions.get(principal)
+            if isinstance(filters, dict) and filters.get("kind") in (
+                "verification",
+                "evidence",
+                "approvals",
+            ):
+                from acme.projections.verification import browse
+
+                return browse(self, actor, scope, filters, cid)
             if isinstance(filters, dict) and filters.get("kind") in (
                 "batch",
                 "upload_item",

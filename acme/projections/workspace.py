@@ -14,7 +14,7 @@ DESTINATIONS = {
     "Invoices": ("read", "/invoices"),
     "Tasks": ("verify", "/tasks"),
     "Notifications": ("verify", "/notifications"),
-    "Approvals": ("approve_ap", None),
+    "Approvals": ("approve_ap", "/approvals"),
     "Payments": ("schedule", None),
     "Metrics": ("finance", None),
     "Business Simulator": ("finance", None),
@@ -63,7 +63,8 @@ def workspace(service, actor, filters, cid):
                 navigation={
                     name: url
                     for name, (cap, url) in DESTINATIONS.items()
-                    if url and (not cap or cap in caps)
+                    if url
+                    and (not cap or cap in caps or name == "Approvals" and "approve_vp" in caps)
                 },
                 allowed_actions=["switch"] if service.app.settings.profile == "demo" else [],
             )

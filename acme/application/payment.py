@@ -1,6 +1,5 @@
 """Synchronous payment commands. One workspace lock spans two independent commits."""
 
-import json
 import sqlite3
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -308,9 +307,7 @@ class Operation:
             return self.record(db, before, rev, "payment.held", "MATCH_REVIEW")
         issue = approval.revalidate(db, a, *self.subject, r["round_id"], now)
         if issue:
-            approval.transition(db, r, "INVALIDATED", issue)
-            if issue == "GRANT_INVALID":
-                approval.open_round(db, json.loads(r["bundle"]), now)
+            approval.invalidate(db, a, r, issue, now)
             return self.record(db, before, rev, "approval.invalidated", issue)
         binding = validation.report(db, r["validation_ref"]).verified.payee
         self.fields = Payload(

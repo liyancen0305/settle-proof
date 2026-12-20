@@ -348,3 +348,15 @@ create table factors(case_id text references match_case,first_ref text,second_re
 """
 for table in ("batch", "ruling", "factors"):
     OPERATIONS += prohibit(table, "update") + prohibit(table, "delete")
+
+VERIFICATION = f"""
+create table case_entry(id text primary key,{SUBJECT}, actor text not null references actor,
+ recorded text not null,revision integer not null,data text not null check(json_valid(data)),{VERSION}) strict;
+create index case_subject on case_entry(invoice_id,version);
+create table sample({SUBJECT},draw integer not null check(draw between 0 and 9999),
+ rate integer not null check(rate between 0 and 10000), primary key(invoice_id,version),{VERSION}) strict;
+create table scrutiny({SUBJECT},rate integer not null check(rate between 0 and 10000),
+ primary key(invoice_id,version,rate),{VERSION}) strict;
+"""
+for table in ("case_entry", "sample", "scrutiny"):
+    VERIFICATION += prohibit(table, "update") + prohibit(table, "delete")

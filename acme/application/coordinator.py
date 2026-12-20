@@ -22,6 +22,15 @@ class AgentTurn(Command):
     reason: Literal["PROCESS"] = "PROCESS"
 
 
+def interruptions(db, ctx, until=2**63 - 1):
+    if db.execute("pragma user_version").fetchone()[0] < 11:
+        return 0
+    return db.execute(
+        "select count(*) from case_entry where invoice_id=? and version=? and revision>=? and revision<? and json_extract(data,'$.kind') not in ('decide','edit_amount')",
+        (ctx.invoice_id, ctx.version, ctx.row_version, until),
+    ).fetchone()[0]
+
+
 def load(db, run):
     return db.execute(
         "select * from run join agent_state using(run_id,invoice_id,version) where run_id=?",
@@ -155,7 +164,8 @@ class Coordinator:
         if (
             self.ctx.mode != self.service.app.settings.mode
             or state["reason"]
-            or self.ctx.row_version + state["checkpoint"] != self.revision
+            or self.ctx.row_version + interruptions(db, self.ctx) + state["checkpoint"]
+            != self.revision
             or self.ctx.policy != self.policy.revision
         ):
             raise Stale
@@ -287,7 +297,7 @@ class Coordinator:
                         reason = self.reg.advice(db, result)
                         if isinstance(result, c.ApprovalProposal):
                             extra["proposal"] = review.propose(self.reg, result, self.tid)
-                        if reason == "SOURCE_CONFLICT" or reason in self.reg.report.holds:
+                        if reason == "SOURCE_CONFLICT" or reason in self.reg.holds:
                             extra["first_detector"] = "LocalValidation"
                     return self.finish(
                         db,
@@ -403,7 +413,7 @@ class Coordinator:
             else list(
                 dict.fromkeys(
                     [
-                        *reg.report.holds,
+                        *reg.holds,
                         *(proposals[-1]["unresolved"] if proposals else []),
                         *([reason] if reason else []),
                     ]
@@ -455,7 +465,7 @@ class Coordinator:
             owner=state["owner"],
             generation=state["generation"],
             expected=state["checkpoint"],
-            stage=stage if stage in roles else stage + "_" + self.tid,
+            stage=stage if stage in roles and not reason else stage + "_" + self.tid,
             pass_number=state["pass_number"],
         )
         advance(db, step, payload)
@@ -474,7 +484,7 @@ class Coordinator:
         workflow = {"Extraction": "EXTRACTING", "Validation": "VALIDATING"}.get(
             next_role, "REVIEWING"
         )
-        if reason or self.reg.report.holds:
+        if reason or self.reg.holds:
             workflow = "PENDING_VERIFICATION"
         if (
             db.execute(

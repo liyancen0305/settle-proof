@@ -328,8 +328,18 @@ def create_app(service, *, worker=True):
                 rows = query(service, current, kind="invoices", limit=10)
         else:
             rows = browse(request, current, invoice_id)
-            if version is not None and (not invoice_id or version != rows["version"]):
-                raise Problem(409)
+            if version is not None and version != rows["version"]:
+                historical = checked(
+                    service.query(
+                        current.principal, invoice_id, dict(kind="receipt", version=version)
+                    )
+                )
+                rows = dict(
+                    historical.overview,
+                    receipt_id=historical.receipt_id,
+                    cutoff=historical.cutoff,
+                    payment=historical.payment["state"],
+                )
         next_url = (
             str(request.url.include_query_params(cursor=rows["cursor"]))
             if rows and rows.get("cursor")
@@ -345,6 +355,15 @@ def create_app(service, *, worker=True):
                     command_id=opaque(),
                     home=home,
                     detail=invoice_id,
+                    view=checked(
+                        service.query(
+                            current.principal,
+                            invoice_id,
+                            dict(kind="verification", version=rows["version"]),
+                        )
+                    )
+                    if invoice_id and "evidence" in user["capabilities"]
+                    else None,
                     rows=rows,
                     next_url=next_url,
                 ),
@@ -355,4 +374,7 @@ def create_app(service, *, worker=True):
     from acme.entrypoints.operations import install
 
     install(app, service, describe, FIXTURES if demo else {})
+    from acme.entrypoints.verification import install as reviewers
+
+    reviewers(app, service, describe, FIXTURES if demo else {})
     return app

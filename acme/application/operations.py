@@ -14,9 +14,11 @@ from acme.domain.records import Key, Record
 class TaskEvent(Record):
     kind: Literal["task_event"] = "task_event"
     task_id: Key
-    action: Literal["claim", "assign", "reassign"]
+    action: Literal["claim", "assign", "reassign", "comment", "follow_up", "transfer"]
+    case_id: Key | None = None
+    party: str | None = Field(default=None, max_length=500)
     staff_id: Key | None = None
-    reason: str = Field(min_length=1, max_length=300, pattern=r"\S")
+    reason: str = Field(default="", max_length=300)
 
 
 class Read(Record):
@@ -155,7 +157,59 @@ def execute(s, actor, cmd, rev, key, cid):
         task = db.execute("select * from task where task_id=?", (tid,)).fetchone()
         if not task or not permitted(db, actor, task["subject"], now):
             return s._deny(db, actor, cid)
+        if not read and cmd.action in ("comment", "follow_up"):
+            if not allowed(db, actor, "contact", task["subject"], now):
+                return s._deny(db, actor, cid)
+            if prior := replay(db, actor, key, digest, cid):
+                return prior
+            if task["closed"] or rev != task["revision"]:
+                raise Stale
+            if cmd.action == "follow_up":
+                from acme.application.verification import history
+
+                cases = [
+                    e
+                    for e in history(db, (task["subject"], task["version"]))
+                    if e["kind"] == "verification"
+                ]
+                if (
+                    not cases
+                    or cases[-1]["id"] != cmd.case_id
+                    or cases[-1]["party"] != cmd.party
+                ):
+                    raise Stale
+            elif not cmd.reason.strip():
+                raise ValueError
+            db.execute("update task set revision=revision+1 where task_id=?", (tid,))
+            result = dict(
+                task_id=tid,
+                actor=actor,
+                time=now,
+                action=cmd.action,
+                reason=cmd.reason,
+                revision=rev + 1,
+                party=cmd.party,
+                case_id=cmd.case_id,
+                owner=task["owner"],
+                previous_owner=task["owner"],
+            )
+            save(
+                db,
+                s,
+                actor,
+                key,
+                cid,
+                digest,
+                "task",
+                tid,
+                "task." + cmd.action,
+                cmd.reason or "Follow-up",
+                result,
+            )
+            return result
         if not read:
+            if not cmd.reason.strip():
+                raise ValueError
             owner = actor if cmd.action == "claim" else cmd.staff_id
             if (
                 cmd.action == "claim"

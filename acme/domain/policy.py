@@ -50,6 +50,7 @@ def route(
     blockers=(),
     edited=False,
     exception=False,
+    verified_exception=False,
     risk=1,
     automatic=True,
 ):
@@ -75,7 +76,8 @@ def route(
         reasons.append("HUMAN_EDIT")
     if exception:
         reasons.append("INVENTORY_EXCEPTION")
-        stops.append("EXCEPTION_UNSUPPORTED")
+        if not verified_exception:
+            stops.append("EXCEPTION_UNSUPPORTED")
     if risk not in (1, 2, 3):
         stops.append("UNKNOWN_RISK")
         risk = 1

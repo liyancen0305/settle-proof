@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 id="title">Needs my decision</h1>
+{% for r in rows['items'] %}
+<article><h2><a href="/invoices/{{ r.invoice_id }}/versions/{{ r.version }}">{{ r.invoice_number }} · Version {{ r.version }}</a></h2>
+<strong>{{ money(r.amount_minor) }} · {{ r.step }} decision</strong>
+<p>L{{ r.route.effective }} · {{ r.route.reasons|join(' · ') }} · Due {{ r.due_date or 'unknown' }}</p></article>
+{% else %}<article>No decisions waiting.</article>{% endfor %}
+{% endblock %}

@@ -1,0 +1,69 @@
+{% set f=view.f %}{% set a=f.approval or {} %}{% set base='/api/v1/invoices/'~f.invoice_id %}
+{% macro form(url,label,revision=f.row_version) %}
+<form class="review" aria-label="{{ label }}" action="{{ url }}" method="post" data-version="{{ f.version }}" data-id="{{ f.invoice_id }}" data-revision="{{ revision }}" data-csrf="{{ user.csrf }}">
+<h3>{{ label }}</h3>
+{% endmacro %}
+{% macro reason(label="Reason") %}<label>{{ label }}<input name="reason" required maxlength="500"></label>{% endmacro %}
+{% macro responses() %}<label>Response evidence<select required name="response_id">{% for e in view.entries if e.kind=='response' %}<option value="{{ e.id }}">{{ e.person }} · {{ e.reason }}</option>{% endfor %}</select></label>{% endmacro %}
+<section id="review" data-actor="{{ user.actor }}">
+<script defer src="/static/review.js"></script>
+<h2><a href="/invoices/{{ f.invoice_id }}/versions/{{ f.version }}">{{ f.invoice_number }} · Version {{ f.version }}</a> · {{ a.state or 'Pending Verification' }} · Payment {{ f.payment }}</h2>
+{% if a.effective %}<p>Amount tier L{{ a.amount_floor }} · Required L{{ a.effective }} · {{ a.reasons|join(' · ') }} · Owner {{ a.owner or 'None' }}</p>
+{% if a.draw is defined %}<p>Sampling draw {{ a.draw }} · Original rate {{ a.rate }} basis points · {{ 'AP required' if a.sampled else 'Outside sample' }}</p>{% endif %}{% endif %}
+{% for d in a.decisions %}<p>{{ d.step }} · {{ d.actor_id }} · {{ d.outcome }} · {{ d.reason }} · {{ d.recorded_at }}</p>{% endfor %}
+<div class="split">
+{% include "source.html" %}
+<div class="actions">
+<article><h2>Review findings</h2>
+{% if f.edit %}<p>Human proposal {{ money(f.edit.amount_minor) }} · {{ f.edit.actor }} · {{ f.edit.reason }} · <a href="/invoices/{{ f.invoice_id }}/versions/{{ f.version-1 }}">Prior evidence</a></p>{% endif %}
+<p>Proposed {{ money(f.agent.final.amount_minor) if f.agent and f.agent.final else 'Unavailable' }} · Accepted {{ money(f.amount_minor) if f.state=='SEALED' else 'Pending' }}</p>
+{% for h in f.holds %}<p>{{ h }}</p>{% endfor %}
+{% if f.validation %}{% for c in f.validation.checks if c.blocking %}<p>{{ c.code }} · {{ c.item or '' }} · Observed {{ c.observed }} · Expected {{ c.expected }}</p>{% endfor %}{% endif %}
+{% for e in view.entries %}<p id="entry-{{ e.id }}">{{ e.kind }} · {{ e.actor }} · {{ e.recorded }} · {{ e.reason }} {{ e.party }} {{ e.person }} {{ e.contacted }} {{ e.channel }} {{ e.evidence }} {{ e.expires }} {{ e.verdict }}
+{% if e.email_url %}<a href="{{ e.email_url }}" rel="noopener noreferrer" target="_blank">Original Email</a>{% endif %}</p>{% endfor %}
+{% for e in view.logs %}<p>{{ e.action or 'Assignment' }} · {{ e.actor }} · {{ e.time }} · {{ e.party or '' }} · {{ e.reason }}</p>{% endfor %}
+</article>
+{% set case=view.case %}{% set task=view.task %}
+{% if f.workflow=='PENDING_VERIFICATION' and 'verify' in view.caps %}
+<article><h2>Pending Verification</h2>
+{% if case %}<p aria-live="polite">Waiting on {{ case.party }} · {{ case.days }} days · {{ case.contacts }} follow-ups logged</p>{% endif %}
+{{ form('/api/v1/verifications','Open verification') }}<label>Waiting On<input name="party" required></label>{{ reason() }}<button>Start verification</button></form>
+{% if task %}{% set events='/api/v1/tasks/'~task.task_id~'/events' %}
+<a href="/tasks/{{ task.task_id }}">Assignment · {{ task.owner or 'Unassigned' }}</a>
+{{ form(events,'Internal comment',task.revision) }}<input type="hidden" name="action" value="comment">{{ reason('Comment') }}<button>Add comment</button></form>
+{% if case %}
+{{ form(events,'Log Follow-up',task.revision) }}<input type="hidden" name="action" value="follow_up"><input type="hidden" name="case_id" value="{{ case.id }}"><input type="hidden" name="party" value="{{ case.party }}"><label>Optional note<input name="reason"></label><button>Log Follow-up</button></form>
+{% endif %}{% endif %}
+{% if case %}
+{{ form('/api/v1/verifications/'~case.id~'/responses','External reply') }}
+<input type="hidden" name="party" value="{{ case.party }}">
+<label>Confirming person<input name="person" required></label><label>Contact timestamp (UTC)<input name="contacted" required value="{{ view.now }}"></label>
+<label>Channel<select name="channel"><option>email</option><option>phone</option><option>in_person</option></select></label>
+<label>Evidence reference<input name="evidence" required></label><label>Original Email<input name="email_url" type="url"></label><label><input type="checkbox" name="unsolicited">Unsolicited</label>
+{{ reason('Summary') }}<button>Record response</button></form>
+{% for h in f.security %}
+{{ form('/api/v1/findings/'~h.finding_id~'/resolve','Investigate security finding') }}
+<p>{{ h.reason }} · {{ h.locator }} · Characters {{ h.start }}–{{ h.end }}</p>
+{% for row in view.rows if row.id==h.evidence_id %}<blockquote>{{ row.raw[:h.start] }}<mark class="passage">{{ row.raw[h.start:h.end] }}</mark>{{ row.raw[h.end:] }}</blockquote>{% endfor %}<p>Untrusted source text</p>
+{% for key in ['occurrence_id','evidence_id'] %}<input type="hidden" name="{{ key }}" value="{{ h[key] }}">{% endfor %}
+{{ responses() }}{{ reason('Investigation conclusion') }}<button>Clear this occurrence</button></form>{% endfor %}
+{% for h in view.findings if h.code in ('STOCK_SHORT','ZERO_STOCK') %}
+{{ form('/api/v1/exceptions','Request inventory exception') }}<p>Demo policy requires warehouse confirmation by email or phone. Choose an expiry within seven days of confirmation.</p><input type="hidden" name="finding_id" value="{{ h.finding_id }}">{{ h.code }} · {{ h.finding_id }}
+{{ responses() }}<label>Expiry with time zone<input name="expires" required placeholder="YYYY-MM-DDThh:mmZ"></label>{{ reason() }}<button>Request exception</button></form>{% endfor %}
+{% for e in view.entries if e.kind=='exception_request' and e.actor!=user.actor and 'exception' in view.caps and not view.entries|selectattr('request_id','defined')|selectattr('request_id','eq',e.id)|list %}
+{{ form('/api/v1/exceptions/'~e.id~'/review','Independent review') }}<p>{{ e.actor }} · {{ e.finding_id }} · Expires {{ e.expires }} · <a href="#entry-{{ e.response_id }}">Response evidence</a></p>{{ reason() }}<button name="verdict" value="approve">Approve exception</button><button name="verdict" value="reject">Reject exception</button></form>
+{% endfor %}{% endif %}</article>{% endif %}
+{% if 'edit' in view.caps and a.round_id and a.state!='REJECTED' and f.payment in ('NOT_CREATED','PLANNED','RETRYABLE') %}
+<details><summary>Correct amount</summary>{{ form(base~'/revisions','New revision') }}
+<label>USD cents<input name="amount_minor" type="number" min="1" required></label>
+<label>Evidence<select name="anchor" required>{% for r in view.rows if r.id %}<option value="{{ r.id }}">{{ r.name }} · {{ r.value }}</option>{% endfor %}</select></label>
+{{ reason() }}<button>Submit correction</button></form></details>{% endif %}
+</div></div>
+{% if view.step %}
+<div class="decision">{{ form(base~'/decisions',view.step~' decision') }}
+<input type="hidden" name="step" value="{{ view.step }}"><input type="hidden" name="round_id" value="{{ a.round_id }}">
+<input type="hidden" name="anchor" value="{{ (view.rows|selectattr('name','equalto','total')|first).id }}">
+<label>Decision reason<input name="reason" maxlength="500" aria-describedby="required"></label><span id="required" role="alert"></span>
+{% for v,label in [('approve','Approve'),('next','Approve & Next'),('return','Return'),('reject','Reject')] %}<button name="decision" value="{{ v }}">{{ label }}</button>{% endfor %}</form></div>
+{% endif %}
+</section>

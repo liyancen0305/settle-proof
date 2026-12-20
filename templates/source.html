@@ -1,0 +1,15 @@
+<section class="viewer" aria-label="Source version {{ view.f.version }}">
+<article class="original" tabindex="-1" id="source-{{ view.f.invoice_id }}">
+<h2>Original · Version {{ view.f.version }}</h2>
+<a class="back" href="#fields-{{ view.f.invoice_id }}">Return to fields</a>
+<div class="imagePane" hidden><button type="button" class="zoom">Zoom</button><button type="button" class="rotate">Rotate</button>
+<div class="paper"><canvas aria-label="Original PDF page"></canvas></div></div>
+<p class="location">Select a field to locate the original.</p>
+{% for row in view.rows|unique(attribute="index") %}<div class="fragment" data-index="{{ row.index }}">{{ row.raw }}</div>{% else %}Source unavailable{% endfor %}
+</article>
+<article id="fields-{{ view.f.invoice_id }}" tabindex="-1"><h2>Fields and evidence</h2>
+{% for row in view.rows %}
+<button type="button" class="locate" data-index="{{ row.index }}" data-source='{{ row|tojson }}'>{{ row.name }} · {{ row.value }}</button>
+{% else %}Locator unavailable{% endfor %}
+</article>
+</section>

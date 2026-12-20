@@ -21,6 +21,7 @@
 <p><strong>{{ label }}</strong> {{ rows[key] if rows[key]!=none else 'Unknown' }}</p>{% endfor %}
 <p>{{ rows.reason_codes|join(' · ') }}</p>
 <strong>{{ money(rows.amount_minor) }}</strong></article>
+{% if view %}{% include "review.html" %}{% endif %}
 {% else %}
 {% if not home %}
 <form class="search" action="/invoices"><label>Invoice number<input name="number" required maxlength="96" value="{{ request.query_params.get('number','') }}"></label><button>Search</button><a href="/invoices">Clear</a></form>

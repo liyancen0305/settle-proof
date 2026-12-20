@@ -201,6 +201,14 @@ def install(app, service, describe, actors):
             section, section
         )
         params = dict(request.query_params)
+        if section == "tasks" and "step" in params:
+            if params["step"] not in ("AP", "VP") or len(params) != 1:
+                raise Problem(422)
+            rows = checked(
+                service.query(current.principal, "workspace", dict(kind="approvals"))
+            )
+            selected = [r for r in rows["items"] if r["step"] == params["step"]]
+            return dict(items=selected, total=len(selected))
         if len(params) != len(request.query_params.multi_items()) or set(params) - {
             "search",
             "priority",
@@ -226,5 +234,17 @@ def install(app, service, describe, actors):
                 data=data,
                 object_id=object_id,
                 filters=params,
+                views=[
+                    checked(
+                        service.query(
+                            current.principal,
+                            side["invoice_id"],
+                            dict(kind="verification", version=side["version"]),
+                        )
+                    )
+                    for side in data["sides"]
+                ]
+                if kind == "match"
+                else [],
             ),
         )

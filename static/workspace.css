@@ -49,3 +49,22 @@ pre { white-space:pre-wrap; background:white; padding:1rem }
  .comparison { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem }
 }
 button:disabled { opacity:.65; cursor:default }
+.split,.viewer{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1rem}
+.split>.viewer{display:contents}
+.split>.actions{grid-column:2}
+.split .original{grid-row:1/3;position:sticky;top:1rem}
+.original,.viewer>article{overflow:auto;max-height:67vh;min-width:0}
+.original .back{position:sticky;top:0;background:white;display:block;padding:.4rem}
+.fragment{white-space:pre-wrap;overflow-wrap:anywhere;padding:.3rem;border-bottom:1px solid #dee6eb}
+.locate{display:block;max-width:100%;overflow-wrap:anywhere;text-align:left;margin:.35rem 0}
+.paper{overflow:auto;max-height:42vh}
+.review{padding:.8rem 0;border-top:1px solid #ccd9df}
+.review label{display:block;margin:.6rem 0}
+.review input,.review select{max-width:100%}
+.actions,.comparison>*{min-width:0;overflow-wrap:anywhere}
+.decision{position:sticky;bottom:0;background:white;box-shadow:0 -3px 8px #1232;padding:0 1rem}
+.decision h3,.decision label{display:inline-block;margin:.25rem}
+.decision button{margin:.25rem}
+.comparison .viewer{display:block}
+#review{padding-bottom:8rem}
+@media(max-width:900px){.split,.viewer{display:block}.split .original{position:relative;top:auto}.decision{max-height:36vh;overflow:auto}}
