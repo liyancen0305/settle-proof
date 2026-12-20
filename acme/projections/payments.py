@@ -13,7 +13,7 @@ def browse(s, actor, cid):
         now = s._now()
         rights = permissions(db, actor, "*", now)
         paused = db.execute("select paused from dispatch_control").fetchone()[0]
-        for p in db.execute("""select p.*,row_version,current_version,due_date,workflow
+        for p in db.execute("""select p.*,row_version,current_version,due_date,workflow,invoice_number,supplier
             from payment p join invoice using(invoice_id) join invoice_version using(invoice_id,version)
             order by due_date,p.rowid"""):
             i, v, key, state = p["invoice_id"], p["version"], p["payment_id"], p["state"]
@@ -91,6 +91,8 @@ def browse(s, actor, cid):
                 row.update(
                     invoice_id=i,
                     version=v,
+                    invoice_number=p["invoice_number"],
+                    supplier=p["supplier"],
                     amount_minor=p["amount_minor"],
                     schedule=c,
                     proposed=schedule.roll(today, c).isoformat()

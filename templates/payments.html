@@ -4,14 +4,40 @@
 {% endmacro %}
 {% block content %}
 <h1 id="title">Payments</h1>
-<nav class="payment-views" aria-label="Payment status">{% for group in views %}<a href="/payments?view={{ group|urlencode }}" {% if view==group %}aria-current="page"{% endif %}>{{ group }} ({{ rows|selectattr('group','equalto',group)|list|length }})</a> {% endfor %}</nav>
-<h2>{{ view }}</h2>
-<div class="payment-grid" tabindex="0" role="region" aria-label="Payments by date"><table><thead><tr><th>Simulated Payment</th><th>Amount · USD</th><th>Due</th><th>Scheduled</th><th>Paid · UTC</th><th>Holds and next action</th></tr></thead>
-<tbody>{% for p in rows if p.group==view %}
-<tr><td><a href="?view={{ view|urlencode }}&amp;selected={{ p.payment_id }}#detail">{{ p.payment_id }}</a><br>{{ p.state }}</td><td>{{ money(p.amount_minor) if p.invoice_id else 'Withheld' }}</td><td>{{ p.due }} {{ 'Overdue' if p.overdue }}</td><td>{{ p.scheduled }}</td><td>{{ p.paid or '—' }}</td>
-<td>{{ p.holds|join(', ') }} {{ p.next_action }}
-{% if p.group=='Unconfirmed' %}<strong>Payment unconfirmed · Do not retry</strong> <a href="?view=Unconfirmed&amp;selected={{ p.payment_id }}#detail">Open investigation</a>{% endif %}</td></tr>
-{% else %}<tr><td colspan="6">No payments in this view.</td></tr>{% endfor %}</tbody></table></div>
+{% set q=request.query_params %}
+{% if "evidence" in user.capabilities and all_rows is defined %}
+<p>{{ today }} · Week starting {{ monday }} · Local business calendar · Simulated payments</p>
+<div class="tiles">
+{% for group,label,period in [('Scheduled','Scheduled This Week','week'),('On hold','On Hold',''),('Unconfirmed','Unconfirmed',''),('Settled','Paid This Month','month')] %}
+{% set subset=all_rows|selectattr('group','equalto',group)|list %}
+{% if period %}{% set subset=subset|selectattr(period)|list %}{% endif %}
+<a href="/payments?view={{ group|urlencode }}&amp;period={{ period }}">{{ label }}<strong>{{ money(subset|sum(attribute='amount_minor')) }}</strong>{{ subset|unique(attribute='invoice_id')|list|length }} invoices</a>
+{% endfor %}</div>
+<form class="search"><input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="layout" value="{{ q.get('layout','') }}">
+{% for key,label in [('invoice_number','Invoice'),('supplier','Supplier'),('start','Planned from'),('end','Planned through'),('minimum','Min USD'),('maximum','Max USD')] %}
+<label>{{ label }}<input name="{{ key }}" type="{{ 'date' if key in ['start','end'] else 'text' }}" value="{{ q.get(key,'') }}"></label>{% endfor %}
+<button>Filter</button><a href="/payments?view={{ view|urlencode }}">Clear</a></form>
+{% endif %}
+<nav class="payment-views" aria-label="Payment status">{% for group in views %}<a href="{{ url(view=group) if url is defined else '/payments?view='~group }}" {% if view==group %}aria-current="page"{% endif %}>{{ group }}</a> {% endfor %}</nav>
+<h2>{{ view }}{% if q.period %} · This {{ q.period }}{% endif %} {{ q.day }}</h2>
+{% if url is defined %}<p><a href="{{ url(layout='list') }}">List View</a> · <a href="{{ url(layout='calendar') }}">Calendar View</a></p>{% endif %}
+{% set current=rows|selectattr("group","equalto",view)|list %}
+{% if q.layout=='calendar' and url is defined %}
+<p>{{ 'Actual settlement dates' if view=='Settled' else 'Active schedule' if view=='Scheduled' else 'Investigation only · excluded from scheduled cash' }}</p>
+<div class="tiles">{% for day,items in current|groupby('day',default='Undated') %}
+<a href="{{ url(layout='list',day=day) }}">{{ day }}<strong>{{ money(items|sum(attribute='amount_minor')) if items[0].invoice_id else 'Withheld' }}</strong>{{ items|length }} payments</a>
+{% else %}No dated payments.{% endfor %}</div>
+{% else %}
+{% for p in current %}<article class="facts">
+<div><small>Invoice</small><a href="{{ url(selected=p.payment_id) if url is defined else '?selected='~p.payment_id }}#detail">{{ p.invoice_number or p.payment_id }}</a></div>
+<div><small>Supplier</small>{{ p.supplier or 'Withheld' }}</div>
+<div><small>Amount</small>{{ money(p.amount_minor) if p.invoice_id else 'Withheld' }}</div>
+<div><small>Due Date</small>{{ p.due }} {{ 'Overdue' if p.overdue }}</div>
+<div><small>Scheduled Date</small>{{ p.scheduled or 'Undated' }}</div>
+<div><small>Status</small>{{ p.group }} {% if p.paid %}· {{ local_time(p.paid) if local_time is defined else p.paid }}{% endif %}</div>
+<div><small>Next Action</small>{{ p.holds|join(', ') }} {{ p.next_action }}{% if p.group=='Unconfirmed' %} · Do not retry{% endif %}</div></article>
+{% else %}<article>No payments in this view.</article>{% endfor %}
+{% endif %}
 {% for p in rows if selected==p.payment_id %}
 <article id="detail"><h2>Simulated Payment · {{ p.state }}</h2>
 <p>Original ID {{ p.payment_id }} · Reference {{ p.reference or 'Unconfirmed' }} · Attempts {{ p.attempts }} · Owner {{ p.owner }}</p>
