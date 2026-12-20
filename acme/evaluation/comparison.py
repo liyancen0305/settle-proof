@@ -269,6 +269,8 @@ def publish(folder, namespace, mode, frozen, rows):
         "cases.jsonl": "".join(encode(r) + "\n" for r in rows),
         "report.md": "\n".join(lines) + "\n",
     }
+    # Bind ordered run identities separately from the mutable case-file checksum.
+    index["run_identity_digest"] = run_identity_digest(rows)
     index["digests"] = {}
     for name, data in files.items():
         (target / name).write_text(data)
@@ -287,6 +289,11 @@ def publish(folder, namespace, mode, frozen, rows):
     )
 
 
+def run_identity_digest(rows):
+    keys = ("generation", "case_id", "version", "trial", "pilot", "arm", "run_id")
+    return digest(encode([[r.get(k) for k in keys] for r in rows]).encode())
+
+
 def read_demo(root):
     """Verify one published offline generation without credentials or execution."""
     index = json.loads((root / "index.json").read_bytes())
@@ -298,6 +305,10 @@ def read_demo(root):
     rows = [json.loads(line) for line in files["cases.jsonl"].splitlines()]
     if (
         not rows
+        or (
+            "run_identity_digest" in index
+            and index["run_identity_digest"] != run_identity_digest(rows)
+        )
         or any(r[k] != index[k] for r in [summary, *rows] for k in ("manifest", "generation"))
         or any(r["mode"] != "offline" or r["double"] or r["provider_calls"] for r in rows)
     ):

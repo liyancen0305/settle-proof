@@ -20,8 +20,8 @@ Next action ·
 {% endmacro %}
 {% block content %}
 {% if kind=='batch' %}
-<h1 id="title" tabindex="-1" autofocus>Batch results</h1>
-<p aria-live="polite">{{ data.total }} files checked · {{ data.counts.get('RECEIVED',0) }} waiting for AP · {{ data.counts.get('ACCEPTED',0) }} accepted · {{ data.counts.get('FAILED',0) }} failed · {{ data.counts.get('LINKED',0) }} linked</p>
+<h1 id="title" tabindex="-1" autofocus aria-describedby="batch-summary">Batch results</h1>
+<p id="batch-summary" aria-live="polite">{{ data.total }} files checked · {{ data.counts.get('RECEIVED',0) }} waiting for AP · {{ data.counts.get('ACCEPTED',0) }} accepted · {{ data.counts.get('FAILED',0) }} failed · {{ data.counts.get('LINKED',0) }} linked</p>
 <p>Review waiting documents and replace rejected files. Acceptance does not authorize payment. {{ email(data.email) }}</p>
 {% if data.parent %}<a href="/upload-items/{{ data.parent }}">Return to original item</a>{% endif %}
 <a href="/batches/{{ object_id }}">Refresh results</a>

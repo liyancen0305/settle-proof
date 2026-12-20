@@ -275,3 +275,9 @@ The bank registers the digest of the backup manifest. Only registered, complete 
 F69 and F71 use the verified Offline generation's aggregate cells and numerator/denominator pairs in [the public extract](../reports/offline-review.json). Its summary path and digests refer to the original private generation. A fresh execution has independent identities. The s2 stop recorded a stock blocker but no scored finding, so the validation miss stays visible even though the hold was correct. See test_f71_review_counts and test_t22_coverage.
 
 F77 and F78 retain historical files for existing links. The marked README block and gallery index select the current version and cutoff. The generated Extended set consists of the two correction milestones. Other Synthetic scenarios remain executable CLI evidence. See test_f77_identities, test_f77_corruption and test_f78_reading_path.
+
+## S24 release checks
+
+F75–F78 use a disposable interpreter with an allowlisted environment. Private output keeps relative file hashes, timing, synthetic identifiers, checks and screen captures. The attested input revision remains null. F71 requires a fresh generation with successful rows for all three arms and a nonempty verified intersection. The rehearsal compares aggregate counts with the S23 extract. See test_release_reports and test_release_inventory.
+
+F32 and F53 retain the original amount when a reviewer re-enters the verified source value. This exercises editor exclusion on a new version with valid evidence. A contradictory amount must remain held, as tested by test_f32_revision. The release browser checks both the absent approval control and direct denial before independent approval. F16 associates batch counts with the focused heading so keyboard users hear failed items immediately.

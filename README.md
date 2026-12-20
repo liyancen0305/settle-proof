@@ -41,7 +41,7 @@ The importer requires an empty or identical destination under `data/invoices/` a
 .venv/bin/python main.py --help
 ```
 
-After the quick start, run `.venv/bin/python tools/check.py --through 23` for full verification. The gate runs Ruff and pytest with socket denial and deadlines. The intentional blocked socket produces a warning. Add `--junit PATH` for a persistent XML report at a fresh path. Prefer an external directory or `.acme-local/` for local runs.
+After the quick start, run `.venv/bin/python tools/check.py --through 24` for full verification. The gate runs Ruff and pytest with socket denial and deadlines. The intentional blocked socket produces a warning. Add `--junit PATH` for a persistent XML report at a fresh path. Prefer an external directory or `.acme-local/` for local runs.
 
 ## Quick start
 
@@ -257,3 +257,13 @@ Open **Tasks** as editor. Sort by effective or assigned priority. The priority f
 On CFO Home the four-week on-time table uses a common cutoff. An empty week shows N/A. **Download executive CSV** gives the selected brief's aggregate figures. On **Audit Trail**, **Download audit CSV** includes all visible events matching the filters across pages. Both downloads stay local. Reopening a link checks the current user's access again.
 
 The demo enables four independent settings. See [F59 configuration and export columns](docs/implementation-notes.md#s21-queue-and-reporting-options) and [redacted observations](examples/reporting.md).
+
+## Release rehearsal
+
+See the [acceptance map](docs/acceptance.md) for all design priorities and executable probes. From the project root with the [offline prerequisites](#offline-setup), use a new output path each time. The interpreter can be outside the checkout. In a prepared checkout set `INVOICE_DIRECTORY` to the absolute path of its read-only `data/invoices`. In a distribution set it to the external attested directory.
+
+```sh
+python3 tools/rehearse.py --wheelhouse "$PWD/.acme-wheels" --source "$INVOICE_DIRECTORY" --output "$PWD/.acme-local/release-checks/first"
+```
+
+The tool copies the candidate, installs locked wheels, verifies the import and runs the CLI, gallery comparison, loopback browser journey and frozen experiment. Inspect `rehearsal.json`, `inventory.json` and the private synthetic screenshots under the output. Require eleven passes, zero provider calls and three common trials for this fingerprint. Inspect both screen sizes manually before sharing anything. A nonzero exit blocks acceptance. Run `.venv/bin/python tools/check.py --through 24` separately in the prepared checkout.

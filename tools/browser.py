@@ -20,23 +20,33 @@ def chromium():
 
 
 @contextmanager
-def actor_page(browser, origin, width, height, **options):
+def actor_page(browser, origin, width, height, *, observations=None, **options):
     failures = []
     context = browser.new_context(
         viewport=dict(width=width, height=height), service_workers="block", **options
     )
 
+    def record(key):
+        if observations is not None:
+            observations[key] += 1
+
+    def page_error(event):
+        record("page_errors")
+        failures.append(str(event.error))
+
     def restrict(route):
         url = urlsplit(route.request.url)
         if (url.scheme, url.netloc) == ("http", urlsplit(origin).netloc):
+            record("loopback")
             route.continue_()
         else:
+            record("external")
             failures.append("external request")
             route.abort()
 
     try:
         context.route("**/*", restrict)
-        context.on("weberror", lambda event: failures.append(str(event.error)))
+        context.on("weberror", page_error)
         page = context.new_page()
         page.set_default_timeout(5000)
         page.goto(origin)

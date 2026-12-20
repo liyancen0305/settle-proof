@@ -7,7 +7,7 @@
 {% macro responses() %}<label>Response evidence<select required name="response_id">{% for e in view.entries if e.kind=='response' %}<option value="{{ e.id }}">{{ e.person }} · {{ e.reason }}</option>{% endfor %}</select></label>{% endmacro %}
 <section id="review" data-actor="{{ user.actor }}">
 <script defer src="/static/review.js"></script>
-<h2><a href="/invoices/{{ f.invoice_id }}/versions/{{ f.version }}">{{ f.invoice_number }} · Version {{ f.version }}</a> · {{ a.state or 'Pending Verification' }} · Payment {{ f.payment }}</h2>
+<h2><a href="/invoices/{{ f.invoice_id }}/versions/{{ f.version }}">{{ f.invoice_number }} · Version {{ f.version }}</a> · <span id="approval-state">{{ a.state or 'Pending Verification' }}</span> · Payment <span id="payment-state">{{ f.payment }}</span></h2>
 {% if a.effective %}<p>Amount tier L{{ a.amount_floor }} · Required L{{ a.effective }} · {{ a.reasons|join(' · ') }} · Owner {{ a.owner or 'None' }}</p>
 {% if a.draw is defined %}<p>Sampling draw {{ a.draw }} · Original rate {{ a.rate }} basis points · {{ 'AP required' if a.sampled else 'Outside sample' }}</p>{% endif %}{% endif %}
 {% for d in a.decisions %}<p>{{ d.step }} · {{ d.actor_id }} · {{ d.outcome }} · {{ d.reason }} · {{ d.recorded_at }}</p>{% endfor %}
