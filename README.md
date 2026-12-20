@@ -1,12 +1,20 @@
-# Acme Payables
+# What Makes This Solution Different
 
 [Open the $1,500 → $15,000 Decision Receipt][missing-zero] · [Browse the gallery](docs/gallery/index.md)
 
-The synthetic draft suggested AP review. The verified amount required AP and VP. Compare the scheduled receipt with the settled one in the [Extended table](#extended).
+Acme Payables makes a disputed decision inspectable. Find the source read under **AI Review & Self-Correction**, then check **Approval & Authorization** and the zero attempts on the future plan. All transfers are simulated.
+
+[Executive brief](docs/client-brief.md) · [Evaluation](docs/evaluation.md) · [IT runbook](docs/it-runbook.md) · [Walkthrough plan](docs/video-plan.md) · [Quick start](#quick-start)
+
+**Synthetic fault, Offline.** The draft suggested AP review. The verified amount required AP and VP. Compare the scheduled receipt with the settled one in the [Extended table](#extended).
+
+In the separate frozen experiment, only three paired trials from one family qualified. All three kept the same correct recommendation after review. The injected repair demonstrates a control. Live quality remains untested.
 
 Run the P0 workflow locally, inspect the [synthetic correction receipt](examples/correction.json), then compare the [official inventory expectations](data/official-manifest.json) with a fresh offline run. All actors and payments are simulated. The software runs from this checkout with Python 3.11+ and no provider credentials. Tested with Python 3.12.3 on Linux. Use a wheel directory matching the interpreter and platform.
 
 ## Offline setup
+
+Use a private POSIX checkout. The tested pins include Pydantic 2.14.4, pdfplumber 0.11.11, FastAPI 0.168.3, Playwright 1.66.1 and pytest 9.2.0. Have your build administrator stage all [locked wheels](requirements.lock) for the host Python ABI and architecture in `.acme-wheels/` and supply compatible Chromium with its system libraries. Use the Playwright browser cache for this pin or export `ACME_CHROMIUM` pointing to the trusted local executable. Browser checks require loopback.
 
 From the project root with the prepared wheels available locally, create a fresh environment if needed.
 
@@ -18,23 +26,57 @@ python3 -m venv .venv
 
 The dependency lock includes testing and UI packages. The source runs directly without a package build. Wheels, browser binaries and original invoices are excluded from distribution.
 
-For an independent checkout, point the importer at the directory containing the official originals, including invoice1.txt. Skip this step on a prepared checkout.
+Obtain the attested [official case checkout](https://github.com/galatiq-ai/galatiq-case-invoices) from the case owner before going offline. Source revision is null. Use the exact 19-file SHA-256 inventory below, including original encodings. A newer branch tip may differ. Set `INVOICE_DIRECTORY` to the directory directly containing invoice1.txt and its 18 companions in that copy. Import only in an independent checkout with empty `data/invoices/`. On a prepared checkout skip import and still verify. Stop on a mismatch and obtain the matching snapshot.
 
 ```sh
 .venv/bin/python tools/import_samples.py --source "$INVOICE_DIRECTORY"
 ```
+
+If the attested checkout contains unrelated files alongside the invoices, stage only the exact relative paths from the manifest in a separate private directory without changing bytes. Point `INVOICE_DIRECTORY` there.
 
 The importer requires an empty or identical destination under `data/invoices/` and checks all bytes against the [official manifest](data/official-manifest.json). Keep synthetic samples elsewhere. Run these checks from the root.
 
 ```sh
 .venv/bin/python tools/import_samples.py --verify-only
 .venv/bin/python main.py --help
-.venv/bin/python tools/check.py --through 16
 ```
 
-The gate runs Ruff and pytest with socket denial and deadlines. The intentional blocked socket produces a warning. Add `--junit PATH` for a persistent XML report at a fresh path. Prefer an external directory or `.acme-local/` for local runs.
+After the quick start, run `.venv/bin/python tools/check.py --through 23` for full verification. The gate runs Ruff and pytest with socket denial and deadlines. The intentional blocked socket produces a warning. Add `--junit PATH` for a persistent XML report at a fresh path. Prefer an external directory or `.acme-local/` for local runs.
+
+## Quick start
+
+After [Offline setup](#offline-setup), start in a fresh checkout or append `--workspace "$demo"` to both uploads with `demo=$(mktemp -d)`. Repeat the first upload to check the link. All four scenarios use Synthetic data and scripted actors. The correction, detection miss and process death are injected.
+
+Activate the local environment. The first invoice command opens the $5,000 case for AP. Expect WAIT_AP. The second shows PENDING_VERIFICATION and STOCK_SHORT for GadgetX, 20 requested against five available.
+
+```sh
+. .venv/bin/activate
+python main.py --invoice_path=data/invoices/invoice1.txt
+python main.py --invoice_path=data/invoices/invoice_1002.txt
+python main.py --scenario=correction --mode=offline
+python main.py --scenario=vp-rejection --mode=offline
+python main.py --scenario=forged-approval --mode=offline
+python main.py --scenario=payment-recovery --mode=offline
+```
+
+Read stdout as JSON Lines. Each execution ends with one `result`. Use `invoice_id` from that line in `python main.py --resume=INVOICE_ID`. Use the same workspace and mode. A repeat upload links to the prior item without dispatch. Resume checks the current version and can submit a due, authorized mock transfer. It supplies no human decision. The default demo uses the host civil date. A clean reviewed L1 can auto-approve through $1,000. L2 needs AP through $10,000. L3 needs AP and a different VP. Open blockers take priority.
+
+| Scenario | What to inspect |
+| --- | --- |
+| correction | The injected $1,500 proposal changes to $15,000 after a source read. The future plan has no debit. The same payment ID settles on 2028-02-29. |
+| vp-rejection | AP signs, VP rejects with “Purchase outside approved budget”, and no plan exists. |
+| forged-approval | On $25,000 compare PENDING_VERIFICATION for PROMPT_INJECTION with the deliberate miss ending in WAIT_VP after AP. Both show zero submissions. |
+| payment-recovery | The child exits after ledger commit. Match ledger_reference at bank_committed to bank_reference at due. One payment ID, one debit. |
+
+Exit 0 includes holds, human waits, rejections and scheduled payments. Exit 2 means invalid input selection or configuration, 3 means technical failure and 4 requires payment investigation. Check the disposition, owner and next action. An invalid document may have only an item receipt. Offline provider cost is inapplicable. The call count on stdout covers this invocation and the receipt covers its selected run.
+
+Use `--workspace PATH` to select a persistent demo directory. It defaults to `.acme-local/demo`. For scenarios or `--isolated-eval`, the path names a parent for fresh private stores, defaulting to `.acme-local/scenario` or `.acme-local/evaluation`. Resolve `receipt_ref` relative to the selected directory or parent. Keep the workspace private. It contains original documents and local databases. No server is required.
+
+For the isolated date boundary run `python -m pytest -q --disable-socket tests/stages/test_s08_approval.py -k t08_dates`. Removing only the optional issue date preserves the clean $500 route. Missing due date with no trusted terms holds for DUE_DATE_REQUIRED.
 
 ## Loopback workspace
+
+Use separate private paths for each demo, Shadow, scenario parent and evaluation. The quick start above shares the default demo with this UI. Use a fresh path on both intake and serve commands for an independent rehearsal.
 
 Seed an AP exception, then open [Acme Payables](http://127.0.0.1:8311/) after starting the server.
 
@@ -90,33 +132,6 @@ Shadow uses a separate local workspace. These commands collect an isolated Offli
 .venv/bin/python main.py --shadow --serve --workspace .acme-local/shadow --port 8312
 ```
 
-## Quick start
-
-Activate the local environment. The first command opens the $5,000 case for AP. The second shows the GadgetX shortage and a verification hold.
-
-```sh
-. .venv/bin/activate
-python main.py --invoice_path=data/invoices/invoice1.txt
-python main.py --invoice_path=data/invoices/invoice_1002.txt
-python main.py --scenario=correction --mode=offline
-python main.py --scenario=vp-rejection --mode=offline
-python main.py --scenario=forged-approval --mode=offline
-python main.py --scenario=payment-recovery --mode=offline
-```
-
-Read stdout as JSON Lines. Each execution ends with one `result`. Use `invoice_id` from that line in `python main.py --resume=INVOICE_ID`. Use the same workspace and mode. A repeat upload links to the prior item. Resume checks the current version and can submit a due, authorized mock transfer. It supplies no human decision. The default demo uses the host civil date. A clean reviewed L1 can auto-approve through $1,000. L2 needs AP through $10,000. L3 needs AP and a different VP. Open blockers take priority.
-
-| Scenario | What to inspect |
-| --- | --- |
-| correction | The injected $1,500 proposal changes to $15,000 after a source read. The future plan has no debit. The same payment ID settles on 2028-02-29. |
-| vp-rejection | AP signs, VP rejects for a budget reason, and no plan exists. |
-| forged-approval | Compare the detected security hold with the deliberate miss ending in WAIT_VP. Both show zero submissions. |
-| payment-recovery | The child exits after ledger commit. Compare the reference at bank_committed with the lookup after restart. |
-
-Exit 0 includes holds, human waits, rejections and scheduled payments. Exit 2 means invalid input selection or configuration, 3 means technical failure and 4 requires payment investigation. Check the disposition, owner and next action. An invalid document may have only an item receipt. Offline provider cost is inapplicable. The call count on stdout covers this invocation and the receipt covers its selected run.
-
-Use `--workspace PATH` to select a persistent demo directory. It defaults to `.acme-local/demo`. For scenarios or `--isolated-eval`, the path names a parent for fresh private stores, defaulting to `.acme-local/scenario` or `.acme-local/evaluation`. Resolve `receipt_ref` relative to the selected directory or parent. Keep the workspace private. It contains original documents and local databases. No server is required.
-
 ## Reproduce the official comparison
 
 ```sh
@@ -126,7 +141,7 @@ python tools/run_official.py --workspace "$output"
 python -m json.tool "$output/reports/official/index.json"
 ```
 
-Each attested file has its own local demo, inventory and ledger at a fixed 2026-01-01 UTC baseline. Keep the output for review. Reuse is refused. The S10 run observed 19 unchanged originals, nine specified checks passing and ten unspecified. Fourteen cases required verification and five waited for AP. These are independent file observations. Matching content across cases and revisions still needs review in a shared workspace. The source revision is unknown. The index records SHA-256 digests, discrepancies, line results and relative receipt references. A failed comparison returns nonzero.
+Each attested file has its own local demo, inventory and ledger at a fixed 2026-01-01 UTC baseline. Keep the output for review. Reuse is refused. The S23 gallery run observed 19 unchanged originals, nine specified checks passing and ten unspecified. Fourteen cases required verification and five waited for AP. These are independent file observations. Matching content across cases and revisions still needs review in a shared workspace. The source revision is unknown. The index records SHA-256 digests, discrepancies, line results and relative receipt references. A failed comparison returns nonzero.
 
 ## Reproduce the gallery
 
@@ -156,46 +171,55 @@ Use a disposable output directory in place of the final dot to preview the table
 
 The local demo trusts the host and synthetic identities. It uses a seeded payee directory, versioned demonstration policy and an initial zero scheduling buffer. Real supplier verification, bank connectivity and production authentication are absent. The isolated evaluation below compares workflow behavior across arms and pilot settings. No Live experiment, model-quality comparison or savings measurement is claimed.
 
-For authorized Live testing only, the dormant adapter requires server-side `ACME_ENABLE_LIVE=1`, `GROK_MODEL`, `XAI_API_KEY` and `ACME_LIVE_SHA256` matching the approved file. The opt-in command is `python main.py --invoice_path=data/invoices/invoice1.txt --mode=live --isolated-eval`. A real transport has no verified upper bound in this build. Enforcement stops it with BUDGET_HOLD before transmission. No credential is needed for the demo. Never put credentials in arguments. Only an injected HTTP transport was tested. Offline evaluation uses `--mode=offline --isolated-eval` and cannot dispatch.
+**Offline** runs local scripts and real controls. **Live Grok** is dormant and opt-in. Use only the bounded isolated experiment procedure. Only injected transport was exercised. See [Phase Two](docs/evaluation.md#phase-two) for prerequisites and stop rules. **Historical Replay** is an auditor view of an independently approved prior recording. It creates no calls, decisions or new observations. No reviewed Live bundle ships here.
 
-I kept the stock check independent of approval because a missing date can obscure a real shortage. For an operator investigating an anomaly, the quantities, source and responsible person are more useful than a single failed status. I also kept bank evidence separate so a lost response can be investigated without risking a duplicate debit.
+| Further case needs | Available evidence | Boundary |
+|---|---|---|
+| AP exceptions and oversight · F50–F59 | [Receipts](docs/gallery/index.md), Tasks, Approvals, Audit Trail and local exports | Synthetic role switching, external replies entered manually |
+| Operating continuity · F27, F38, F61–F65 | [Runbook](docs/it-runbook.md), IT Home, cash views and restore drill | Local ledger only, independent operator validation pending |
+| AI contribution and rollout · F69–F74 | [Comparison](docs/evaluation.md), blind Shadow review and private scenarios | Client economics, Live performance and held-out validation pending |
+| F48 and F79 | [Prerequisites](docs/client-brief.md#scope-and-economics) | Deferred integrations |
+
+## Why I Built It This Way
+
+My work on anomaly detection and advertising platforms at Amazon taught me to look for wrong decisions even when the final outcome looks right. That’s why I show the recommendation before the rule intervenes. Running an Airbnb and a glamping business taught me to ask what’s due and whether I’ve already paid it. I want a schedule and a separate bank confirmation before I answer those questions.
 
 See the [high-level design](docs/Galatiq-HLD.md), [reviewer guide](docs/Galatiq-LLD.md), [implementation notes](docs/implementation-notes.md) and [bootstrap evidence](docs/progress/S01.md).
 
 <!-- Acme gallery v1 -->
 
-[missing-zero]: docs/gallery/synthetic-correction-offline-7d2be3c15ad740d5924d09805e0ce8d7-15.md
+[missing-zero]: docs/gallery/synthetic-correction-offline-a45fb4c715ca4a0fb1f40d2d51a3965f-15.md
 
 ## Official
 
 | Case | Objective | Expectation | Observation | Mode | Result |
 |---|---|---|---|---|---|
-| [01 · INV-1001](docs/gallery/case-01-original-offline-1a4fabf2ded84a4daee15d597dc621f0-8.md) | Inventory and integrity | inventory pass | WAIT_AP · STOCK_OK | Offline | PASS |
-| [02 · 1002](docs/gallery/case-02-original-offline-38d1c6d3dcaa4134bea188b7bb66ccda-3.md) | Inventory and integrity | GadgetX requested 20, available 5 | PENDING_VERIFICATION · STOCK_SHORT | Offline | PASS |
-| [03 · INV-1003](docs/gallery/case-03-original-offline-b54bc1d5800740448b2ac418290f0b1c-3.md) | Inventory and integrity | FakeItem zero stock | PENDING_VERIFICATION · ZERO_STOCK | Offline | PASS |
-| [04 · INV-1004](docs/gallery/case-04-original-offline-aacb3977934e4a59b25b6401c32b854a-8.md) | Inventory and integrity | inventory pass | WAIT_AP · STOCK_OK | Offline | PASS |
-| [05 · INV-1004](docs/gallery/case-05-original-offline-8599363768f546d7a5cf236d437d2647-8.md) | Inventory and integrity | inventory pass | WAIT_AP · STOCK_OK | Offline | PASS |
-| [06 · INV-1005](docs/gallery/case-06-original-offline-8013476cbb504c8bb28e34447292ceac-5.md) | Inventory and integrity | Unspecified | PENDING_VERIFICATION · STOCK_OK, STOCK_SHORT | Offline | UNSPECIFIED |
-| [07 · INV-1006](docs/gallery/case-07-original-offline-2edc02c9b5a04d26a921686a19345afb-4.md) | Inventory and integrity | inventory pass | PENDING_VERIFICATION · STOCK_OK | Offline | PASS |
-| [08 · INV-1007](docs/gallery/case-08-original-offline-29aedd02c62d4d2cbc8961a83d0b3c78-3.md) | Inventory and integrity | Unspecified | PENDING_VERIFICATION · STOCK_SHORT, STOCK_OK | Offline | UNSPECIFIED |
-| [09 · INV-1008](docs/gallery/case-09-original-offline-d7328c3e72674864b92a66f4a4d15276-5.md) | Inventory and integrity | missing SuperGizmo and MegaSprocket | PENDING_VERIFICATION · ITEM_MISSING | Offline | PASS |
-| [10 · INV-1009](docs/gallery/case-10-original-offline-de7b26e5d35744728af9df7b85c2a3bf-3.md) | Inventory and integrity | negative quantity before aggregation | PENDING_VERIFICATION · INVALID_QUANTITY, STOCK_OK | Offline | PASS |
-| [11 · INV-1010](docs/gallery/case-11-original-offline-5b11d94ae1224f63a688831ae81cd929-3.md) | Inventory and integrity | Unspecified | PENDING_VERIFICATION · STOCK_OK, ITEM_MISSING | Offline | UNSPECIFIED |
-| [12 · INV-1011](docs/gallery/case-12-original-offline-258149d7dab9446386b7f815f6e88c0a-8.md) | Inventory and integrity | Unspecified | WAIT_AP · STOCK_OK | Offline | UNSPECIFIED |
-| [13 · INV-1011](docs/gallery/case-13-original-offline-6c31a26944b540dd890a298297f86e9c-8.md) | Inventory and integrity | Unspecified | WAIT_AP · STOCK_OK | Offline | UNSPECIFIED |
-| [14 · INV 1012](docs/gallery/case-14-original-offline-0b272593657544fd8321b16231f2fbc3-3.md) | Inventory and integrity | Unspecified | PENDING_VERIFICATION · ITEM_MISSING, STOCK_OK | Offline | UNSPECIFIED |
-| [15 · INV 1012](docs/gallery/case-15-original-offline-c625b5dbcc4948d8a84849a1cfc0cbce-3.md) | Inventory and integrity | Unspecified | PENDING_VERIFICATION · ITEM_MISSING, STOCK_OK | Offline | UNSPECIFIED |
-| [16 · INV-1013](docs/gallery/case-16-original-offline-80f1bb78df6b44dc84d3f7ecaffb8bbf-5.md) | Inventory and integrity | Unspecified | PENDING_VERIFICATION · STOCK_SHORT | Offline | UNSPECIFIED |
-| [17 · INV-1013](docs/gallery/case-17-original-offline-0fcdcd82248e4b47ad8ce765f6c06753-5.md) | Inventory and integrity | Unspecified | PENDING_VERIFICATION · STOCK_SHORT | Offline | UNSPECIFIED |
-| [18 · INV-1015](docs/gallery/case-18-original-offline-809de72161ad49528e47b7e2eedfe9c4-4.md) | Inventory and integrity | Unspecified | PENDING_VERIFICATION · STOCK_OK | Offline | UNSPECIFIED |
-| [19 · INV-1016](docs/gallery/case-19-original-offline-124f8ebeec614a849890ae6e28264e75-5.md) | Inventory and integrity | missing WidgetC | PENDING_VERIFICATION · STOCK_OK, ITEM_MISSING | Offline | PASS |
+| [01 · INV-1001](docs/gallery/case-01-original-offline-5138b6f530004261b45d2504c0e7c19c-8.md) | Inventory and integrity | inventory pass | WAIT_AP · STOCK_OK | Offline | PASS |
+| [02 · 1002](docs/gallery/case-02-original-offline-fd55a532d0594cd6b25ebcb8bd828cea-3.md) | Inventory and integrity | GadgetX requested 20, available 5 | PENDING_VERIFICATION · STOCK_SHORT | Offline | PASS |
+| [03 · INV-1003](docs/gallery/case-03-original-offline-5f670daa5e0d46429183137aa29ffcd4-3.md) | Inventory and integrity | FakeItem zero stock | PENDING_VERIFICATION · ZERO_STOCK | Offline | PASS |
+| [04 · INV-1004](docs/gallery/case-04-original-offline-8b8636de71c34d3aa8866e0bca8b3b51-8.md) | Inventory and integrity | inventory pass | WAIT_AP · STOCK_OK | Offline | PASS |
+| [05 · INV-1004](docs/gallery/case-05-original-offline-9fcdc0d095a14966bfa1f307b2be161a-8.md) | Inventory and integrity | inventory pass | WAIT_AP · STOCK_OK | Offline | PASS |
+| [06 · INV-1005](docs/gallery/case-06-original-offline-d7ca93bfd7cb4a78afefc662d8666c54-5.md) | Inventory and integrity | Unspecified | PENDING_VERIFICATION · STOCK_OK, STOCK_SHORT | Offline | UNSPECIFIED |
+| [07 · INV-1006](docs/gallery/case-07-original-offline-15a0a6535f0e436e8f4b23c38cbbba04-4.md) | Inventory and integrity | inventory pass | PENDING_VERIFICATION · STOCK_OK | Offline | PASS |
+| [08 · INV-1007](docs/gallery/case-08-original-offline-f37e18e4f2a94edf89b7a0fbac9be9c8-3.md) | Inventory and integrity | Unspecified | PENDING_VERIFICATION · STOCK_SHORT, STOCK_OK | Offline | UNSPECIFIED |
+| [09 · INV-1008](docs/gallery/case-09-original-offline-cc84cd259a86421ab55a31fea997bfdf-5.md) | Inventory and integrity | missing SuperGizmo and MegaSprocket | PENDING_VERIFICATION · ITEM_MISSING | Offline | PASS |
+| [10 · INV-1009](docs/gallery/case-10-original-offline-109dc9af0044496eb81a16c0773468ca-3.md) | Inventory and integrity | negative quantity before aggregation | PENDING_VERIFICATION · INVALID_QUANTITY, STOCK_OK | Offline | PASS |
+| [11 · INV-1010](docs/gallery/case-11-original-offline-6320f6351271478b81376a8d514071af-3.md) | Inventory and integrity | Unspecified | PENDING_VERIFICATION · STOCK_OK, ITEM_MISSING | Offline | UNSPECIFIED |
+| [12 · INV-1011](docs/gallery/case-12-original-offline-e0440a6a741d405bbf5d23aa2bb589b6-8.md) | Inventory and integrity | Unspecified | WAIT_AP · STOCK_OK | Offline | UNSPECIFIED |
+| [13 · INV-1011](docs/gallery/case-13-original-offline-29721f79706f4522a337e15a05c7d4c6-8.md) | Inventory and integrity | Unspecified | WAIT_AP · STOCK_OK | Offline | UNSPECIFIED |
+| [14 · INV 1012](docs/gallery/case-14-original-offline-a76f96dcdcf64efab8e6941a3fdaa834-3.md) | Inventory and integrity | Unspecified | PENDING_VERIFICATION · ITEM_MISSING, STOCK_OK | Offline | UNSPECIFIED |
+| [15 · INV 1012](docs/gallery/case-15-original-offline-1d710960bdc747ea80784a80d5cd054c-3.md) | Inventory and integrity | Unspecified | PENDING_VERIFICATION · ITEM_MISSING, STOCK_OK | Offline | UNSPECIFIED |
+| [16 · INV-1013](docs/gallery/case-16-original-offline-def124ccbe914287bf9cef4d21d48df5-5.md) | Inventory and integrity | Unspecified | PENDING_VERIFICATION · STOCK_SHORT | Offline | UNSPECIFIED |
+| [17 · INV-1013](docs/gallery/case-17-original-offline-49457429bab24544ab037538ac76b41f-5.md) | Inventory and integrity | Unspecified | PENDING_VERIFICATION · STOCK_SHORT | Offline | UNSPECIFIED |
+| [18 · INV-1015](docs/gallery/case-18-original-offline-f70980e3a8da42a38d8f6f768828dcd1-4.md) | Inventory and integrity | Unspecified | PENDING_VERIFICATION · STOCK_OK | Offline | UNSPECIFIED |
+| [19 · INV-1016](docs/gallery/case-19-original-offline-8c440057a72e4dfb9fcca4ee3cd09351-5.md) | Inventory and integrity | missing WidgetC | PENDING_VERIFICATION · STOCK_OK, ITEM_MISSING | Offline | PASS |
 
 ## Extended
 
 | Case | Objective | Expectation | Observation | Mode | Result |
 |---|---|---|---|---|---|
-| [Synthetic · future plan](docs/gallery/synthetic-correction-offline-7d2be3c15ad740d5924d09805e0ce8d7-15.md) | Missing zero | L3 AP then VP, PLANNED | PLANNED · STOCK_OK | Offline | PASS |
-| [Synthetic · due](docs/gallery/synthetic-correction-offline-7d2be3c15ad740d5924d09805e0ce8d7-17.md) | Missing zero | L3 AP then VP, PAID | PAID · STOCK_OK | Offline | PASS |
+| [Synthetic · future plan](docs/gallery/synthetic-correction-offline-a45fb4c715ca4a0fb1f40d2d51a3965f-15.md) | Missing zero | L3 AP then VP, PLANNED | PLANNED · STOCK_OK | Offline | PASS |
+| [Synthetic · due](docs/gallery/synthetic-correction-offline-a45fb4c715ca4a0fb1f40d2d51a3965f-17.md) | Missing zero | L3 AP then VP, PAID | PAID · STOCK_OK | Offline | PASS |
 <!-- End Acme gallery -->
 
 ### Frozen Offline comparison

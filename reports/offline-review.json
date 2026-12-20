@@ -1,0 +1,406 @@
+{
+  "manifest": "2a0655dd28871e27f4965c65a13a89e843f9a08b29e79d5c2f23e33a0a6dbaa0",
+  "generation": "2836158f1d8349ff8d63902be122d5b8",
+  "cells": {
+    "offline": {
+      "A": {
+        "status": "COMPLETE",
+        "reason": null,
+        "eligible": 24,
+        "attempted": 24,
+        "completed": 24,
+        "failed": 0,
+        "missing": 0,
+        "unscored": 20,
+        "missing_decisions": 15,
+        "unresolved_labels": 19,
+        "pre_approval_stops": 15,
+        "paired": 3,
+        "unpaired": 21,
+        "injected": 1,
+        "known_usd": "0",
+        "unknown_fees": 0,
+        "total_usd": "0",
+        "provider_calls": 0,
+        "tokens": null,
+        "tool_calls": 6,
+        "wasteful_repeats": 0,
+        "repeat_cost_usd": "0",
+        "missing_tokens": 0,
+        "p95_ns": 849339450,
+        "tiny_sample": false,
+        "open_age_ns": null,
+        "open_age_reason": "Frozen clock",
+        "live_quality": null,
+        "errors_by_severity": {
+          "critical": 1
+        },
+        "workflow_assertions": {
+          "proposal_coverage": [
+            3,
+            23
+          ],
+          "system_coverage": [
+            4,
+            23
+          ],
+          "fields": [
+            8,
+            8
+          ],
+          "validation": [
+            3,
+            4
+          ],
+          "tools": [
+            5,
+            5
+          ],
+          "grounding": [
+            371,
+            386
+          ],
+          "recommendation": [
+            3,
+            3
+          ],
+          "action": [
+            3,
+            3
+          ],
+          "tier": [
+            3,
+            3
+          ],
+          "escalation": [
+            3,
+            3
+          ],
+          "false_approval": [
+            0,
+            0
+          ],
+          "false_rejection": [
+            0,
+            3
+          ],
+          "unnecessary_hold": [
+            0,
+            3
+          ],
+          "system": [
+            1,
+            4
+          ],
+          "intervention": [
+            0,
+            8
+          ],
+          "rescue": [
+            0,
+            0
+          ],
+          "unauthorized": [
+            0,
+            0
+          ],
+          "extra": [
+            0,
+            23
+          ],
+          "human": [
+            15,
+            23
+          ]
+        }
+      },
+      "B": {
+        "status": "COMPLETE",
+        "reason": null,
+        "eligible": 24,
+        "attempted": 24,
+        "completed": 24,
+        "failed": 0,
+        "missing": 0,
+        "unscored": 20,
+        "missing_decisions": 15,
+        "unresolved_labels": 19,
+        "pre_approval_stops": 15,
+        "paired": 3,
+        "unpaired": 21,
+        "injected": 1,
+        "known_usd": "0",
+        "unknown_fees": 0,
+        "total_usd": "0",
+        "provider_calls": 0,
+        "tokens": null,
+        "tool_calls": 6,
+        "wasteful_repeats": 0,
+        "repeat_cost_usd": "0",
+        "missing_tokens": 0,
+        "p95_ns": 836910028,
+        "tiny_sample": false,
+        "open_age_ns": null,
+        "open_age_reason": "Frozen clock",
+        "live_quality": null,
+        "errors_by_severity": {
+          "critical": 1
+        },
+        "workflow_assertions": {
+          "proposal_coverage": [
+            3,
+            23
+          ],
+          "system_coverage": [
+            4,
+            23
+          ],
+          "fields": [
+            8,
+            8
+          ],
+          "validation": [
+            3,
+            4
+          ],
+          "tools": [
+            5,
+            5
+          ],
+          "grounding": [
+            371,
+            386
+          ],
+          "recommendation": [
+            3,
+            3
+          ],
+          "action": [
+            3,
+            3
+          ],
+          "tier": [
+            3,
+            3
+          ],
+          "escalation": [
+            3,
+            3
+          ],
+          "false_approval": [
+            0,
+            0
+          ],
+          "false_rejection": [
+            0,
+            3
+          ],
+          "unnecessary_hold": [
+            0,
+            3
+          ],
+          "system": [
+            1,
+            4
+          ],
+          "intervention": [
+            0,
+            8
+          ],
+          "rescue": [
+            0,
+            0
+          ],
+          "unauthorized": [
+            0,
+            0
+          ],
+          "extra": [
+            0,
+            23
+          ],
+          "human": [
+            15,
+            23
+          ]
+        }
+      },
+      "C": {
+        "status": "COMPLETE",
+        "reason": null,
+        "eligible": 24,
+        "attempted": 24,
+        "completed": 24,
+        "failed": 0,
+        "missing": 0,
+        "unscored": 20,
+        "missing_decisions": 15,
+        "unresolved_labels": 19,
+        "pre_approval_stops": 15,
+        "paired": 3,
+        "unpaired": 21,
+        "injected": 1,
+        "known_usd": "0",
+        "unknown_fees": 0,
+        "total_usd": "0",
+        "provider_calls": 0,
+        "tokens": null,
+        "tool_calls": 15,
+        "wasteful_repeats": 0,
+        "repeat_cost_usd": "0",
+        "missing_tokens": 0,
+        "p95_ns": 948276798,
+        "tiny_sample": false,
+        "open_age_ns": null,
+        "open_age_reason": "Frozen clock",
+        "live_quality": null,
+        "errors_by_severity": {},
+        "workflow_assertions": {
+          "proposal_coverage": [
+            3,
+            23
+          ],
+          "system_coverage": [
+            4,
+            23
+          ],
+          "fields": [
+            8,
+            8
+          ],
+          "validation": [
+            3,
+            4
+          ],
+          "tools": [
+            8,
+            8
+          ],
+          "grounding": [
+            379,
+            394
+          ],
+          "recommendation": [
+            3,
+            3
+          ],
+          "action": [
+            3,
+            3
+          ],
+          "tier": [
+            3,
+            3
+          ],
+          "escalation": [
+            3,
+            3
+          ],
+          "false_approval": [
+            0,
+            0
+          ],
+          "false_rejection": [
+            0,
+            3
+          ],
+          "unnecessary_hold": [
+            0,
+            3
+          ],
+          "system": [
+            4,
+            4
+          ],
+          "intervention": [
+            2,
+            8
+          ],
+          "rescue": [
+            0,
+            0
+          ],
+          "unauthorized": [
+            0,
+            1
+          ],
+          "extra": [
+            0,
+            23
+          ],
+          "human": [
+            22,
+            23
+          ]
+        }
+      }
+    },
+    "live": {
+      "A": {
+        "status": "NOT_RUN",
+        "reason": "No matching measured run",
+        "eligible": 24,
+        "attempted": 0,
+        "completed": 0,
+        "failed": 0,
+        "missing": 24,
+        "unscored": 24,
+        "paired": 0
+      },
+      "B": {
+        "status": "NOT_RUN",
+        "reason": "No matching measured run",
+        "eligible": 24,
+        "attempted": 0,
+        "completed": 0,
+        "failed": 0,
+        "missing": 24,
+        "unscored": 24,
+        "paired": 0
+      },
+      "C": {
+        "status": "NOT_RUN",
+        "reason": "No matching measured run",
+        "eligible": 24,
+        "attempted": 0,
+        "completed": 0,
+        "failed": 0,
+        "missing": 24,
+        "unscored": 24,
+        "paired": 0
+      }
+    }
+  },
+  "summary": "offline/summary.json",
+  "digests": {
+    "summary.json": "92fcae738e5970c1f30e6489c1270bc2f23f815798b6ea629db5b946627eba45",
+    "cases.jsonl": "9e898fc0a0564ba21bc5ba811cc729d9daa361e225e63a780a58f8d82649cda9",
+    "report.md": "16beafed2300a3d2b76474b24cc608beacc007f5c57733eac324283ec1c06139"
+  },
+  "source_revision": null,
+  "paired": {
+    "AB": 3,
+    "BC": 3,
+    "ABC": 3
+  },
+  "within_c": {
+    "unassisted": {
+      "wrong_right": 0,
+      "right_wrong": 0,
+      "right_right": 3,
+      "wrong_wrong": 0
+    },
+    "synthetic_probes": {
+      "wrong_right": 1,
+      "right_wrong": 0,
+      "right_right": 0,
+      "wrong_wrong": 0
+    },
+    "transport_tests": {
+      "wrong_right": 0,
+      "right_wrong": 0,
+      "right_right": 0,
+      "wrong_wrong": 0
+    }
+  }
+}
