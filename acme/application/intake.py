@@ -21,7 +21,7 @@ class Classify(Record):
     item_id: Key
     action: Literal["confirm_invoice", "dismiss_non_invoice"]
     evidence: tuple[str, ...] = Field(min_length=1, max_length=25000)
-    reason: Key
+    reason: str = Field(min_length=1, max_length=300, pattern=r"\S")
     replacement_item_id: Key | None = None
 
 
@@ -181,6 +181,10 @@ def receive(db, root, file, prior, inspection, now):
                 for k, indices in decision.signals.items()
             }
         )
+    if prior and invoice:
+        from acme.application.matches import survivor
+
+        invoice = survivor(db, invoice)
     outcome, explanation, action = ACTIONS[category]
     if code in REPLACEMENT:
         action = "Supply a legible single invoice and link it in AP review"
@@ -242,11 +246,28 @@ def review(db, cmd, revision, actor, now, root):
             not confirm
             or not source
             or source["replacement_item_id"]
-            or source["outcome"] != "ACCEPTED"
+            or source["classification"] != "INVOICE"
             or not source["invoice_id"]
         ):
             raise ValueError
-        invoice = source["invoice_id"]
+        if db.execute("pragma user_version").fetchone()[0] >= 10:
+            if (
+                db.execute(
+                    "select 1 from batch where batch_id=?", (row["batch_id"],)
+                ).fetchone()
+                and not db.execute(
+                    "select 1 from batch where batch_id=? and parent=?",
+                    (source["batch_id"], cmd.item_id),
+                ).fetchone()
+            ):
+                raise ValueError
+        from acme.application.matches import survivor
+
+        invoice = survivor(db, source["invoice_id"])
+        if not all(
+            allowed(db, actor, cap, invoice, now) for cap in ("read", "verify", "evidence")
+        ):
+            raise Stale
     elif confirm and row["reason"] not in ("CHECK_REFERENCE", "CONFLICTING_TYPE"):
         raise ValueError
     available = set(refs(source))
@@ -288,7 +309,7 @@ def review(db, cmd, revision, actor, now, root):
     return item(db, cmd.item_id)
 
 
-def record(db, service, row, cmd, request, cid, actor, now, fingerprint, pinned):
+def record(db, service, row, cmd, request, cid, actor, now, fingerprint, pinned, repair=None):
     key = row["item_id"]
     review_cmd = isinstance(cmd, Classify)
     parent = db.execute(
@@ -329,6 +350,25 @@ def record(db, service, row, cmd, request, cid, actor, now, fingerprint, pinned)
     # SQLite serializes writers. Defer the snapshot FK to include the actual event ID.
     db.execute("pragma defer_foreign_keys=on")
     eid = event(action, ref)
+    if (
+        not review_cmd
+        and not row["prior_item_id"]
+        and row["classification"] == "INVALID_FILE"
+        and db.execute("pragma user_version").fetchone()[0] >= 10
+    ):
+        from acme.application.operations import open_task
+
+        open_task(db, key, "Upload replacement", 1, eid)
+    if db.execute("pragma user_version").fetchone()[0] >= 10 and row["task_id"]:
+        from acme.application.operations import open_task
+
+        if review_cmd:
+            db.execute(
+                "update task set closed=?,revision=revision+1 where task_id=?",
+                (now, row["task_id"]),
+            )
+        elif not row["prior_item_id"]:
+            open_task(db, key, "Review document", 1, eid, row["task_id"])
     fields = {
         k: row[k]
         for k in ItemResult.model_fields
@@ -357,7 +397,7 @@ def record(db, service, row, cmd, request, cid, actor, now, fingerprint, pinned)
             key,
             row["revision"],
             action,
-            parent[0] if parent else None,
+            repair or (parent[0] if parent else None),
             row["reason"],
             now,
             ref,
@@ -403,6 +443,8 @@ def record(db, service, row, cmd, request, cid, actor, now, fingerprint, pinned)
             "insert or ignore into editor_exclusion select canonical_id,? from invoice where invoice_id=?",
             (actor, invoice),
         )
+    if fingerprint is None:
+        return result
     db.execute(
         "insert into command_result values(?,?,?,?,?)",
         (actor, request.command_id, fingerprint, ref, eid),

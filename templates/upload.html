@@ -1,0 +1,19 @@
+<form id="upload" method="post" action="/uploads" enctype="multipart/form-data">
+<input type="hidden" name="csrf" value="{{ user.csrf }}">
+<input type="hidden" name="command_id" value="{{ new_key() }}">
+{% if parent %}<input type="hidden" name="parent" value="{{ parent }}">{% endif %}
+<div id="drop">
+<h2>{{ 'Upload replacement' if parent else 'Upload invoices' }}</h2>
+<p>Drop {{ 'one file' if parent else 'files' }} here or use the picker. PDF, TXT, CSV and JSON · 10 MiB per file · 30 pages per PDF · 50 files · 50 MiB combined</p>
+<label for="picker">Choose files</label>
+<input type="file" id="picker" name="files" accept=".pdf,.txt,.csv,.json" {% if not parent %}multiple{% endif %} required>
+<button type="button" id="choose" hidden>Choose files</button>
+<button type="button" id="clear" hidden>Clear</button>
+</div>
+<ol id="selection"></ol>
+<p id="totals" aria-live="polite"></p>
+<label>Original Email (optional HTTPS link)<input type="url" name="email" placeholder="https://" maxlength="2048" pattern="https://.+"></label>
+<button type="submit">Submit {{ 'replacement' if parent else 'invoices' }}</button>
+<p id="transfer" aria-live="polite"></p>
+</form>
+<script defer src="/static/upload.js"></script>

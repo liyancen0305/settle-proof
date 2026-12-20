@@ -38,3 +38,14 @@ a,[role=status] { color:#00635d; font-weight:600 }
  .bar { gap:.5rem 1rem }
  main { padding:1.5rem 5% }
 }
+#drop { background:#e4f4f1; border:2px dashed #27877e; border-radius:.6rem; padding:1rem }
+#drop h2, article h2 { margin-top:.5rem }
+#drop.active { background:#bcece3 }
+#selection li,article form { margin:.8rem 0 }
+.difference { background:#fff0ba; padding:.1rem }
+pre { white-space:pre-wrap; background:white; padding:1rem }
+[hidden] { display:none !important }
+@media(min-width:950px) {
+ .comparison { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem }
+}
+button:disabled { opacity:.65; cursor:default }

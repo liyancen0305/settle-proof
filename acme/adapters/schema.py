@@ -332,3 +332,19 @@ insert into pending_work select max(event_id) from audit_event where invoice_id 
     + prohibit("identity_switch", "update")
     + prohibit("identity_switch", "delete")
 )
+
+OPERATIONS = """
+insert into grant_record select lower(hex(randomblob(16))),1,actor_id,'assign','*','0001-01-01T00:00:00+00:00',null
+ from actor where role='AP Manager' and kind='Synthetic';
+create table batch(batch_id text primary key, actor text not null, email text, parent text references upload_item) strict;
+create table task(task_id text primary key,subject text not null,kind text not null,version integer,owner text references actor,
+ revision integer not null default 1,opened text not null,closed text) strict;
+create unique index open_task on task(subject,kind,version) where closed is null;
+create table notice(id text primary key,task_id text references task,recipient text references actor,
+ event integer references audit_event,seen text,unique(event,recipient)) strict;
+create table ruling(case_id text primary key references match_case,decision text, survivor text references invoice,
+ retired text unique references invoice, incident text, actor text, reason text, recorded text) strict;
+create table factors(case_id text references match_case,first_ref text,second_ref text,details text,primary key(case_id,first_ref,second_ref)) strict;
+"""
+for table in ("batch", "ruling", "factors"):
+    OPERATIONS += prohibit(table, "update") + prohibit(table, "delete")

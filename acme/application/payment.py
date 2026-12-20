@@ -273,7 +273,39 @@ class Operation:
         ):
             raise Stale
         before = freeze(db, invoice)
+        if (
+            validation.open_cases(db, invoice, version)
+            or db.execute(
+                "select 1 from invoice where invoice_id=? and workflow='SUPERSEDED'", (invoice,)
+            ).fetchone()
+        ):
+            raise Stale
         now = a._now()
+        from acme.application.operations import audit
+
+        def peer(code, other, v, prior, after):
+            audit(
+                db,
+                a,
+                self.actor,
+                self.request.command_id,
+                self.cid,
+                "invoice",
+                other,
+                code,
+                code,
+                after,
+                other,
+                v,
+                prior,
+            )
+
+        if validation.guard(db, invoice, version, now, peer):
+            db.execute(
+                "update invoice set workflow='PENDING_VERIFICATION' where invoice_id=?",
+                (invoice,),
+            )
+            return self.record(db, before, rev, "payment.held", "MATCH_REVIEW")
         issue = approval.revalidate(db, a, *self.subject, r["round_id"], now)
         if issue:
             approval.transition(db, r, "INVALIDATED", issue)

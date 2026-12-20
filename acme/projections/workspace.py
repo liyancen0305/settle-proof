@@ -12,6 +12,8 @@ from acme.projections.receipt import Selection, build
 DESTINATIONS = {
     "Home": (None, "/"),
     "Invoices": ("read", "/invoices"),
+    "Tasks": ("verify", "/tasks"),
+    "Notifications": ("verify", "/notifications"),
     "Approvals": ("approve_ap", None),
     "Payments": ("schedule", None),
     "Metrics": ("finance", None),
@@ -66,6 +68,12 @@ def workspace(service, actor, filters, cid):
                 allowed_actions=["switch"] if service.app.settings.profile == "demo" else [],
             )
             if allowed(db, actor, "inspect_jobs", "*", now):
+                result["settlement_incidents"] = [
+                    dict(row)
+                    for row in db.execute(
+                        "select case_id,incident,recorded from ruling where incident is not null order by recorded,case_id"
+                    )
+                ]
                 result["dead_letters"] = [
                     dict(r)
                     for r in db.execute(

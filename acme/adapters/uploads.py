@@ -43,14 +43,14 @@ def stage(root, uploads):
     with ExitStack() as stack:
         for ordinal, upload in enumerate(uploads, 1):
             if ordinal > MAX_FILES:
-                raise BatchLimit
+                raise BatchLimit("FILE_COUNT", ordinal)
             target = stack.enter_context(TemporaryFile(dir=root))
             digest = sha256()
             size = 0
             while chunk := upload.stream.read(65536):
                 total += len(chunk)
                 if total > MAX_BYTES:
-                    raise BatchLimit
+                    raise BatchLimit("BATCH_BYTES", total)
                 size += len(chunk)
                 digest.update(chunk)
                 if size <= FILE_LIMIT:

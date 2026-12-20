@@ -39,7 +39,11 @@ Seed an AP exception, then open [Acme Payables](http://127.0.0.1:8311/) after st
 .venv/bin/python main.py --serve --workspace .acme-local/demo --port 8311 --mode offline
 ```
 
-This demo assumes a trusted local machine. Anyone with local browser access can switch synthetic users. Start as editor, open an invoice and compare its receipt ID and cutoff with the CLI. Use **Demo user** and **Switch user** to change perspectives. On a phone open **Menu** first. IT sees exhausted jobs. Only Home and authorized Invoices are active. Upload and approval screens are pending.
+This demo assumes a trusted local machine. Anyone with local browser access can switch synthetic users. Start as editor, open an invoice and compare its receipt ID and cutoff with the CLI. Use **Demo user** and **Switch user** to change perspectives. On a phone open **Menu** first. IT sees exhausted jobs and settlement incidents. Human approval screens remain pending.
+
+On Home or Invoices, use **Choose files** or drop PDF, TXT, CSV and JSON files, then **Submit invoices**. The limits are 10 MiB per file, 30 pages per PDF, 50 files and 50 MiB combined. An optional HTTPS Original Email link stays local until a person follows it. Bookmark **Batch results** for the ordered receipt. If the connection drops, resubmit the unchanged selection on the same page to recover the receipt. File acceptance alone never approves a payment.
+
+Open **Tasks** as editor to claim work, inspect an ambiguous document or compare a disputed pair. Open the original item to link a replacement. Switch to manager to assign by synthetic Staff ID (editor or manager for verification work). Reading **Notifications** leaves work open. A duplicate retires the redundant record, a revision uses the newer source for a fresh review and a distinct ruling separates the pair. Uncertain settlement requires lookup first.
 
 The worker continues eligible work on startup, including due simulated payments under the same demo policy as the CLI. It never supplies AP or VP decisions. Stop with Ctrl+C. Browser sessions expire on restart. Browser tests require loopback and Playwright Chromium from a local installation. Set `ACME_CHROMIUM` to a trusted installed executable if needed.
 

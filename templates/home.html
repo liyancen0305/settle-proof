@@ -6,8 +6,11 @@
 {% elif detail %}<a href="/invoices">All invoices</a>
 {% elif home %}<a href="/">Refresh</a>{% endif %}
 </header>
+{% if home and "verify" in user.capabilities %}<p><a href="/tasks?status=Open">Open tasks by priority</a> · <a href="/notifications">Assignment history and requests</a></p>{% endif %}
+{% if not detail and "edit" in user.capabilities %}{% include "upload.html" %}{% endif %}
 {% if not rows %}
 {% if user.dead_letters is defined %}
+{% for issue in user.settlement_incidents %}<article>AP and IT investigation · {{ issue.incident }} · Case {{ issue.case_id }} · {{ issue.recorded }}</article>{% endfor %}
 <h2>{{ user.dead_letters|length }} exhausted jobs</h2>
 {% for job in user.dead_letters %}<article>Event {{ job.event_id }} · {{ job.stage }} · {{ job.reason }} · {{ job.attempts }} attempts · Checkpoint {{ job.checkpoint }} · Worker {{ job.owner }}</article>
 {% else %}<p>No exhausted jobs require investigation.</p>{% endfor %}

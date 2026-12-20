@@ -306,7 +306,8 @@ def create_app(service, *, worker=True):
     @app.get("/")
     @app.get("/invoices")
     @app.get("/invoices/{invoice_id}")
-    def page(request: Request, invoice_id: str | None = None):
+    @app.get("/invoices/{invoice_id}/versions/{version}")
+    def page(request: Request, invoice_id: str | None = None, version: int | None = None):
         sid = request.cookies.get(COOKIE)
         home = request.url.path == "/"
         if home and set(request.query_params) - {"switched"}:
@@ -327,6 +328,8 @@ def create_app(service, *, worker=True):
                 rows = query(service, current, kind="invoices", limit=10)
         else:
             rows = browse(request, current, invoice_id)
+            if version is not None and (not invoice_id or version != rows["version"]):
+                raise Problem(409)
         next_url = (
             str(request.url.include_query_params(cursor=rows["cursor"]))
             if rows and rows.get("cursor")
@@ -349,4 +352,7 @@ def create_app(service, *, worker=True):
             sid,
         )
 
+    from acme.entrypoints.operations import install
+
+    install(app, service, describe, FIXTURES if demo else {})
     return app

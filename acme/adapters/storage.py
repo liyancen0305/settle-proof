@@ -14,6 +14,7 @@ from acme.adapters.schema import (
     BANK,
     INTAKE,
     INVENTORY,
+    OPERATIONS,
     PAYMENTS,
     USAGE,
     VALIDATION,
@@ -38,7 +39,7 @@ create table workspace(workspace_id text primary key,store text not null,mode te
     + prohibit("workspace", "delete")
 )
 MIGRATIONS = {
-    "app": (BASE, APP, INTAKE, VALIDATION, AGENTS, USAGE, APPROVAL, PAYMENTS, WORK),
+    "app": (BASE, APP, INTAKE, VALIDATION, AGENTS, USAGE, APPROVAL, PAYMENTS, WORK, OPERATIONS),
     "bank": (BASE, BANK),
     "inventory": (BASE, INVENTORY),
 }
@@ -194,6 +195,10 @@ class Stores:
                                 from acme.application.work import flush
 
                                 flush(db)
+                            if name == "app" and version == 10 and sql == OPERATIONS:
+                                from acme.application.operations import backfill
+
+                                backfill(db)
             if len(MIGRATIONS["app"]) >= 8:
                 with self.connect("bank") as bank, self.connect() as db:
                     ledger = bank.execute("select ledger_id from ledger").fetchone()[0]

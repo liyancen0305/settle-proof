@@ -1,5 +1,6 @@
 """Pin independent evidence before the application transaction. Commit under Stores.write."""
 
+import json
 import re
 import sqlite3
 
@@ -70,6 +71,17 @@ def compare(left, right):
         or not b.invoice_number
         or normalize(a.invoice_number) != normalize(b.invoice_number)
     ):
+        f = factors(left, right)
+        if (
+            f["supplier"]
+            and (f["visual"] or f["number"])
+            and (f["amount"] or f["lines"])
+            or f["near_supplier"]
+            and f["date"]
+            and f["lines"]
+            and f["amount"]
+        ):
+            return "FUZZY_MATCH"
         return None
 
     def reliable(r):
@@ -123,7 +135,11 @@ def guard(db, invoice, version, now, peer_event):
         raise Stale
     current = report(db, rows[invoice])
     for other, ref in rows.items():
-        if other == invoice or not (code := compare(current, report(db, ref))):
+        if (
+            other == invoice
+            or distinct(db, rows[invoice], ref)
+            or not (code := compare(current, report(db, ref)))
+        ):
             continue
         peer = db.execute(
             "select current_version,row_version from invoice where invoice_id=?", (other,)
@@ -149,6 +165,16 @@ def guard(db, invoice, version, now, peer_event):
         db.execute(
             "insert into comparison values(?,?,?,?,?)", (case, rows[a], rows[b], code, now)
         )
+        if db.execute("pragma user_version").fetchone()[0] >= 10:
+            db.execute(
+                "insert into factors values(?,?,?,?)",
+                (
+                    case,
+                    rows[a],
+                    rows[b],
+                    json.dumps(factors(current, report(db, ref))),
+                ),
+            )
         if (
             db.execute(
                 """update invoice set row_version=row_version+1,
@@ -224,4 +250,65 @@ def assess(db, document, parsed, candidates, inventory, now):
     verified = extract(parsed)
     return validate(
         document, candidates, verified, inventory, directory(db, verified.header, now)
+    )
+
+
+def normalized(text):
+    return re.sub(r"[ ._-]+", "", (text or "").casefold())
+
+
+def near(x, y):
+    if x == y:
+        return bool(x)
+    if min(len(x), len(y)) < 5 or abs(len(x) - len(y)) > 1:
+        return False
+    if len(x) == len(y):
+        return sum(a != b for a, b in zip(x, y, strict=True)) <= 1
+    if len(x) > len(y):
+        x, y = y, x
+    i = next((i for i, c in enumerate(x) if c != y[i]), len(x))
+    return x[i:] == y[i + 1 :]
+
+
+def factors(left, right):
+    a, b = left.verified, right.verified
+    x, y = normalized(a.invoice_number), normalized(b.invoice_number)
+    u, v = (
+        normalized(value(r.observations.header, "supplier") or r.verified.supplier)
+        for r in (left, right)
+    )
+    fold = str.maketrans("oilsbz", "011582")
+    return dict(
+        supplier=bool(a.supplier_id and a.supplier_id == b.supplier_id or u and u == v),
+        near_supplier=u != v and near(u, v),
+        number=near(x, y),
+        visual=bool(x and x.translate(fold) == y.translate(fold)),
+        amount=bool(
+            a.amount_minor and a.amount_minor == b.amount_minor and a.currency == b.currency
+        ),
+        date=bool(
+            a.issue_date
+            and a.issue_date == b.issue_date
+            or a.due_date
+            and a.due_date == b.due_date
+        ),
+        lines=bool(
+            a.lines
+            and a.lines == b.lines
+            and all(line.item and line.quantity for line in a.lines)
+        ),
+    )
+
+
+def distinct(db, first, second):
+    if db.execute("pragma user_version").fetchone()[0] < 10:
+        return False
+    return (
+        db.execute(
+            """select 1 from comparison c join ruling using(case_id) where decision='distinct'
+      and c.rowid=(select max(rowid) from comparison where case_id=c.case_id)
+      and ((first_ref=? and second_ref=?) or (first_ref=? and second_ref=?))""",
+            (first, second, second, first),
+        ).fetchone()
+        is not None
     )

@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% macro keys(revision) %}
+<input type="hidden" name="csrf" value="{{ user.csrf }}"><input type="hidden" name="command_id" value="{{ new_key() }}"><input type="hidden" name="revision" value="{{ revision }}">
+{% endmacro %}
+{% macro reason() %}<label>Reason<input name="reason" maxlength="300" required></label>{% endmacro %}
+{% macro email(url) %}{% if url %}<a rel="noopener noreferrer" target="_blank" href="{{ url }}">Original Email</a>{% endif %}{% endmacro %}
+{% macro card(r) %}
+<article data-item="{{ r.item_id }}">
+<header><strong>{{ r.ordinal }} · {{ r.filename }}</strong><b>{{ r.label }}</b></header>
+<p>{{ r.reason }} · {{ r.reason_codes|join(', ') }}</p>
+<p data-state>{{ r.workflow or '' }} {{ r.holds|default([])|join(' · ') }} {% if r.job_id %}· Job {{ r.job_id }} {{ r.job_state }} · Payment {{ r.payment }}{% endif %}</p>
+Next action ·
+{% if r.prior_item_id %}<a href="/upload-items/{{ r.prior_item_id }}">Open original</a>
+{% elif r.invoice_url %}<a href="{{ r.invoice_url }}">Open invoice</a>
+{% else %}<a href="{{ r.item_url }}">{{ r.next_action }}</a>{% endif %}
+{% if r.task_url %} · <a href="{{ r.task_url }}">Task</a>{% endif %}
+ · <a href="{{ r.item_url }}">Item history</a>
+{% for id in r.repairs %}<a href="/upload-items/{{ id }}">Repair {{ loop.index }}</a>{% endfor %}
+</article>
+{% endmacro %}
+{% block content %}
+{% if kind=='batch' %}
+<h1 id="title" tabindex="-1" autofocus>Batch results</h1>
+<p aria-live="polite">{{ data.total }} files checked · {{ data.counts.get('RECEIVED',0) }} waiting for AP · {{ data.counts.get('ACCEPTED',0) }} accepted · {{ data.counts.get('FAILED',0) }} failed · {{ data.counts.get('LINKED',0) }} linked</p>
+<p>Review waiting documents and replace rejected files. Acceptance does not authorize payment. {{ email(data.email) }}</p>
+{% if data.parent %}<a href="/upload-items/{{ data.parent }}">Return to original item</a>{% endif %}
+<a href="/batches/{{ object_id }}">Refresh results</a>
+<p aria-live="polite" id="processing">{{ 'Processing invoices' if data.busy else 'No background work pending' }}</p>
+{% for r in data['items'] %}{{ card(r) }}{% endfor %}
+{% if data.busy %}<script defer src="/static/results.js"></script>{% endif %}
+{% elif kind=='upload_item' %}
+<h1 id="title">Upload item</h1><a href="/batches/{{ data.batch_id }}">Batch results</a>
+{{ card(data) }}
+{% for event in data.attempts %}<p>Attempt {{ event.attempt_number }} · {{ event.action }} · {{ event.reason_code }}</p>{% endfor %}
+{% if data.intake_outcome=='RECEIVED' %}
+<h2>Review document</h2><pre>{{ data.excerpt }}</pre>
+{% for option in data.options %}
+<form method="post" action="/api/v1/upload-items/{{ object_id }}/classify">{{ keys(data.revision) }}
+<input type="hidden" name="replacement_item_id" value="{{ option.item_id }}">
+<input type="hidden" name="evidence" value='{{ option.evidence|tojson }}'>
+<a href="/upload-items/{{ option.item_id }}">{{ option.name }}</a>{{ reason() }}
+<button name="action" value="confirm_invoice">Confirm replacement</button></form>
+{% endfor %}
+<form method="post" action="/api/v1/upload-items/{{ object_id }}/classify">{{ keys(data.revision) }}
+<input type="hidden" name="evidence" value='{{ data.evidence|tojson }}'>
+{{ reason() }}
+{% if not data.replace %}<button name="action" value="confirm_invoice">Confirm invoice</button>{% else %}<p>A legible single invoice is required for confirmation.</p>{% endif %}
+<button name="action" value="dismiss_non_invoice">Dismiss as non-invoice</button></form>
+{% endif %}
+{% if data.intake_outcome in ('FAILED','RECEIVED') %}{% set parent=object_id %}{% include "upload.html" %}{% endif %}
+{% elif kind=='match' %}
+<h1 id="title">Compare invoices</h1><p>{{ data.code }} · {{ data.state }}</p>
+{% for name,value in data.factors.items() %}{% if value %}<b>{{ name|replace('_',' ') }}</b> · {% endif %}{% endfor %}
+<div class="comparison">
+{% for side in data.sides %}{% set index=loop.index0 %}
+<article><a href="/invoices/{{ side.invoice_id }}/versions/{{ side.version }}">Invoice {{ side.invoice_id }} · Version {{ side.version }}</a>
+{% for name,value in data.sources[index].items() %}<p>{{ name|replace('_',' ')|title }} <span {% if value!=data.sources[1-index][name] %}class="difference"{% endif %}>{% if name=='amount_minor' %}{{ money(value) }}{% elif name=='lines' %}{% for line in value %}{{ line.item }} × {{ line.quantity }} · {{ money(line.unit_price_minor) }} {% endfor %}{% else %}{{ value if value!=none else 'Unknown' }}{% endif %}</span></p>{% endfor %}</article>
+{% endfor %}
+</div>
+{% if data.state=='OPEN' %}
+<form method="post" action="/api/v1/matches/{{ object_id }}/resolve">{{ keys(data.revision) }}
+<input type="hidden" name="sides" value='{{ data.sides|tojson }}'>{{ reason() }}
+{% for label in ('Duplicate','Revision','Distinct') %}<button name="decision" value="{{ label|lower }}">{{ label }}</button> {% endfor %}</form>
+{% endif %}
+{% else %}
+<h1 id="title">{{ kind|title }}</h1>
+<p>{{ data.total }} {{ kind }} · {{ data.open }} open · {{ data.invoices }} distinct invoices</p>
+{% if object_id %}<a href="/tasks?{{ filters|urlencode }}">Back to tasks</a>
+{% elif kind=='tasks' %}
+<form class="search"><label>Supplier or invoice<input name="search" value="{{ filters.search }}"></label><label>Owner<input name="owner" value="{{ filters.owner }}"></label>
+{% for field,values in [('priority',['High','Normal']),('status',['Open','Closed'])] %}
+<label>{{ field|title }}<select name="{{ field }}"><option value="">All</option>{% for value in values %}<option {% if filters[field]==value %}selected{% endif %}>{{ value }}</option>{% endfor %}</select></label>{% endfor %}<button>Filter</button></form>
+{% endif %}
+{% for t in data['items'] %}
+<article><header><b>{{ t.priority }} · {{ t.priority_reason }}</b><span>{{ t.status }} · {{ t.business_status }}</span></header>
+<h2>{{ t.number or t.filename or t.subject }} · {{ t.supplier or 'Supplier unverified' }}</h2>
+<p>Owner {{ t.owner or 'Unassigned' }} · Wait {{ t.wait_minutes }} min · Due {{ t.deadline or 'unknown' }}</p>
+<p>Next Action · <a href="{{ t.url }}">{{ t.kind }}</a> {{ email(t.email) }}</p>
+{% for match in t.matches %}<a href="/matches/{{ match.case_id }}">Compare · {{ match.code }}</a>{% endfor %}
+{% if not object_id %}<a href="/tasks/{{ t.task_id }}?{{ filters|urlencode }}">Task details</a>{% endif %}
+{% if kind=='notifications' %}
+{% if not t.seen %}<form method="post" action="/api/v1/notifications/{{ t.notice_id }}/read">{{ keys(1) }}<button>Mark read</button></form>{% else %}Read{% endif %}
+{% elif t.status=='Open' %}
+{% if not t.owner %}<form method="post" action="/api/v1/tasks/{{ t.task_id }}/events">{{ keys(t.revision) }}{{ reason() }}<button name="action" value="claim">Claim</button></form>{% endif %}
+{% if 'assign' in user.capabilities %}<form method="post" action="/api/v1/tasks/{{ t.task_id }}/events">{{ keys(t.revision) }}<label>Staff ID<input name="staff_id" required></label>{{ reason() }}<button name="action" value="assign">{{ 'Reassign' if t.owner else 'Assign' }}</button></form>{% endif %}
+{% endif %}
+{% for e in t.history %}<p>{{ e.time }} · {{ e.actor }} · {{ e.previous_owner or 'Unassigned' }} → {{ e.owner }} · {{ e.reason }}</p>{% endfor %}
+</article>{% else %}<p>No matching work.</p>{% endfor %}
+{% endif %}
+{% endblock %}

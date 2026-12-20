@@ -18,13 +18,18 @@ def recheck(db, reg):
     if fresh != pinned or fresh.holds or reg.matches or reg.blockers:
         return False
     peers = db.execute(
-        """select report from validation_pass p join invoice i using(invoice_id)
+        """select report,p.ref from validation_pass p join invoice i using(invoice_id)
         where invoice_id<>? and workflow<>'SUPERSEDED' and current_version=version and p.rowid=(select max(rowid)
         from validation_pass where invoice_id=i.invoice_id and version=i.current_version)""",
         (reg.ctx.invoice_id,),
     )
+    ref = db.execute(
+        "select ref from validation_pass where invoice_id=? and version=? order by rowid desc limit 1",
+        reg.subject,
+    ).fetchone()[0]
     return not any(
-        validation.compare(fresh, validation.Report.model_validate_json(row[0]))
+        not validation.distinct(db, ref, row[1])
+        and validation.compare(fresh, validation.Report.model_validate_json(row[0]))
         for row in peers
     )
 

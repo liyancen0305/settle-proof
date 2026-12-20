@@ -276,7 +276,27 @@ class Service:
         cid = opaque()
         try:
             actor = self._sessions.get(principal)
-            from acme.application import coordinator, intake
+            from acme.application import batches, coordinator, intake, matches, operations
+
+            if self.app.settings.mode == Mode.OFFLINE:
+                if isinstance(command, batches.Batch):
+                    try:
+                        return batches.execute(
+                            self, actor, command, expected_revision, command_id, cid
+                        )
+                    except intake.MissingSource:
+                        return error("SOURCE_MISSING", cid)
+                if isinstance(
+                    command, (operations.TaskEvent, operations.Read, matches.Resolve)
+                ):
+                    return operations.execute(
+                        self,
+                        actor,
+                        type(command).model_validate(command),
+                        expected_revision,
+                        command_id,
+                        cid,
+                    )
 
             if self.app.settings.mode in (Mode.OFFLINE, Mode.LIVE) and (
                 isinstance(command, coordinator.AgentTurn)
@@ -376,6 +396,14 @@ class Service:
                             (actor, command_id, fingerprint, saved.ref, saved.event_id),
                         )
                         return saved
+                if (
+                    built_in
+                    and db.execute(
+                        "select 1 from invoice where invoice_id=? and workflow='SUPERSEDED'",
+                        (scope,),
+                    ).fetchone()
+                ):
+                    raise Stale
                 before = freeze(db, scope)
                 changed = db.execute(
                     "update invoice set row_version=row_version+1 where invoice_id=? and current_version=? and row_version=?",
@@ -478,6 +506,16 @@ class Service:
         cid = opaque()
         try:
             actor = self._sessions.get(principal)
+            if isinstance(filters, dict) and filters.get("kind") in (
+                "batch",
+                "upload_item",
+                "tasks",
+                "notifications",
+                "match",
+            ):
+                from acme.projections.operations import browse
+
+                return browse(self, actor, scope, filters, cid)
             if isinstance(filters, dict) and filters.get("kind") in (
                 "session",
                 "invoices",

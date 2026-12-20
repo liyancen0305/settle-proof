@@ -44,7 +44,7 @@ def drain(app, invoice, *, linked=False, turns=None):
     subject = current(app, invoice)
     actor = app.fixture("editor")
     s = require(app.query(actor, invoice, {"version": subject["version"]})).snapshot
-    if not linked:
+    if not linked and not s.get("matches") and s["workflow"] != "SUPERSEDED":
         if "document_id" not in s:
             raise Failure("DENIED")
         if s["state"] == "DRAFT" and not s.get("approval"):

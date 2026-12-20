@@ -15,6 +15,10 @@ active = ContextVar("active_lease", default=None)
 
 
 def route(f):
+    if f["workflow"] == "SUPERSEDED":
+        return "closed", "DONE"
+    if f.get("matches") and f["payment"] != "DISPATCHING":
+        return "comparison", "NEEDS_HUMAN"
     agent = f.get("agent", {})
     approval = f.get("approval", {}).get("state")
     payment = f["payment"]
@@ -27,7 +31,9 @@ def route(f):
     if approval in ("APPROVED", "AUTO_APPROVED") and not f.get("holds"):
         return "resume", "READY"
     if not approval and f["state"] == "DRAFT":
-        if agent.get("handoff"):
+        if handoff := agent.get("handoff"):
+            if handoff["expected_revision"] != f["row_version"]:
+                return "review", "NEEDS_HUMAN"
             return "authorize", "READY"
         if not agent.get("reason"):
             return "agent_turn", "READY"
@@ -44,6 +50,9 @@ def flush(db):
         invoice = f["invoice_id"]
         revision = f["row_version"]
         stage, state = route(f)
+        from acme.application.operations import sync
+
+        sync(db, f, event, state)
         agent = f.get("agent", {})
         # Keep the same lease through the locked two-phase dispatch.
         if stage == "recover" and active.get():

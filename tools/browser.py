@@ -20,10 +20,10 @@ def chromium():
 
 
 @contextmanager
-def actor_page(browser, origin, width, height):
+def actor_page(browser, origin, width, height, **options):
     failures = []
     context = browser.new_context(
-        viewport=dict(width=width, height=height), service_workers="block"
+        viewport=dict(width=width, height=height), service_workers="block", **options
     )
 
     def restrict(route):
