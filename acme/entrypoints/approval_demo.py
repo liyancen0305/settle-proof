@@ -4,7 +4,8 @@ import argparse
 import fcntl
 import json
 import socket
-from datetime import date, timedelta
+import sqlite3
+from datetime import date, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 
@@ -43,6 +44,16 @@ def seed(root: Path, profile="approval"):
             lock.flush()
         modern = start == ANCHOR.date().isoformat()
         clock = DemoClock() if modern else None
+        database = root / "workspace" / "app.db"
+        if modern and (root / ".initialized").exists() and database.is_file():
+            # Startup can reconcile a lost acknowledgement before populate() runs.
+            prior = sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)
+            try:
+                last = prior.execute("select max(recorded_at) from audit_event").fetchone()[0]
+                if last:
+                    clock.set(max(ANCHOR, datetime.fromisoformat(last)))
+            finally:
+                prior.close()
         service = compose(
             Settings(workspace=root / "workspace", business_calendar=modern), clock
         )
@@ -119,6 +130,9 @@ def seed(root: Path, profile="approval"):
             temp.write_text(i)
             temp.replace(done)
         if modern:
+            with service.stores.connect() as db:
+                last = db.execute("select max(recorded_at) from audit_event").fetchone()[0]
+            clock.set(max(ANCHOR, datetime.fromisoformat(last)))
             clock.run()
         return service
 

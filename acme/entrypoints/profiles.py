@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 from acme.application.approval import Decide, EditAmount
 from acme.application.controls import Change, Review
 from acme.application.intake import Upload
+from acme.application.operations import TaskEvent
 from acme.application.synchronous import drain, receipt, require
 from acme.application.work import Worker
 
@@ -131,6 +132,21 @@ def example(s, number, vendor, amount, due, kind):
     r = receipt(s, i, version)
     if not r.approval.get("round_id"):
         r = drain(s, i)
+    if kind == "blocked":
+        with s.stores.connect() as db:
+            task = db.execute(
+                "select task_id,revision from task where subject=? and closed is null and owner is null order by task_id limit 1",
+                (i,),
+            ).fetchone()
+        if task:
+            send(
+                "editor",
+                TaskEvent(
+                    task_id=task[0], action="claim", reason="Synthetic supplier follow-up"
+                ),
+                task[1],
+                "claim",
+            )
     if kind == "edit" and version == 1:
         send(
             "editor",
@@ -229,13 +245,23 @@ def populate(s, profile, root):
                     }.get(kind, 0),
                 )
             )
+    with s.stores.connect() as db:
+        last = db.execute("select max(recorded_at) from audit_event").fetchone()[0]
+    clock.set(datetime.fromisoformat(last) if last else ANCHOR - timedelta(days=90))
     for n, (kind, offset) in enumerate(specs):
         number = f"SP-{profile[:3].upper()}-{(n + 1) * 7919:07d}"
         marker = root / (number + ".ready")
         if marker.exists():
             continue
         days = 89 - n * 89 // 107 if profile == "history" else 0
-        clock.set(ANCHOR - timedelta(days=days, hours=3) + timedelta(minutes=n % 2 * 30))
+        clock.set(
+            max(
+                clock.now() + timedelta(minutes=2),
+                ANCHOR
+                - timedelta(days=days, hours=3)
+                + timedelta(minutes=n * 2 if profile == "payments" else 0),
+            )
+        )
         vendor = VENDORS[n % len(VENDORS)] if kind != "blocked" else "Unlisted Parts"
         amount = (
             15001
@@ -248,4 +274,4 @@ def populate(s, profile, root):
         marker.touch()
         if n % 10 == 0:
             print(f"Prepared {n + 1}/{len(specs)} synthetic cases", flush=True)
-    clock.set(ANCHOR)
+    clock.set(max(ANCHOR, clock.now()))
