@@ -26,7 +26,9 @@
 {% if brief.series %}<div class="charts">{% for title,values in brief.series.items() %}
 <article><h3>{{ title }}</h3>
 {% if values %}{% set peak=values.values()|map('float')|max %}
-<div class="plot" tabindex="0">{% for k,v in values.items() %}<div><span>{{ k|replace('_',' ') }}</span><progress aria-label="{{ k }}" value="{{ v }}" max="{{ peak or 1 }}"></progress><b>{{ v|float|round(2) }}</b></div>{% endfor %}</div>
+<div class="plot" tabindex="0">{% for k,v in values.items() %}<div>{% if title.startswith('Received by date') %}<a href="{{ request.url.remove_query_params(['bucket','workflow']).include_query_params(received=k,cursor=0,cutoff=brief.cutoff,as_of=brief.report_at) }}#supporting">{{ k }}</a>
+{% elif title.startswith('Current status') %}<a href="{{ request.url.remove_query_params(['bucket','received']).include_query_params(workflow=k,cursor=0,cutoff=brief.cutoff,as_of=brief.report_at) }}#supporting">{{ k|replace('_',' ')|title }}</a>
+{% else %}<span>{{ k|replace('_',' ') }}</span>{% endif %}<progress aria-label="{{ k }}" value="{{ v }}" max="{{ peak or 1 }}"></progress><b>{{ v|float|round(2) }}</b></div>{% endfor %}</div>
 {% else %}No observations in scope{% endif %}</article>
 {% endfor %}</div>{% endif %}
 <details id="advanced"><summary>Advanced Metrics · Definitions and coverage</summary>

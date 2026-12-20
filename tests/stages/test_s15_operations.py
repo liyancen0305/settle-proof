@@ -391,10 +391,15 @@ def test_t12_browser_ops(local_site, tmp_path, web_service):
             page.get_by_label("Actor", exact=True).fill("editor")
             page.get_by_label("Start").fill("2026-01-01")
             page.get_by_role("button", name="Filter").click()
+            # UTC midnight Jan 1 belongs to Dec 31 in the client zone.
+            expect(page.get_by_label("Start")).to_have_value("2026-01-01")
+            expect(page.get_by_text("No visible events")).to_be_visible()
+            page.get_by_label("Start").fill("2025-12-31")
+            page.get_by_role("button", name="Filter").click()
             page.get_by_text("Receipt at event", exact=False).first.click()
             page.get_by_role("button", name="Return to Audit Trail").click()
             expect(page.get_by_label("Actor", exact=True)).to_have_value("editor")
-            expect(page.get_by_label("Start")).to_have_value("2026-01-01")
+            expect(page.get_by_label("Start")).to_have_value("2025-12-31")
             page.screenshot(path=tmp_path / "audit.png")
         url = local_site + "/feedback/" + job["invoice_id"]
         for actor, cause in (("editor", "accept"), ("vp", "challenge")):

@@ -25,6 +25,8 @@ class Window(BaseModel):
     week: date | None = None
     start: date | None = None
     end: date | None = None
+    received: date | None = None
+    workflow: str | None = Field(None, pattern="^[A-Z_]{1,50}$")
     measure: str | None = Field(None, max_length=20)
     days: int = Field(30, ge=1, le=366)
     cutoff: int = Field(2**63 - 1, ge=0, lt=2**63)
@@ -37,6 +39,7 @@ class Window(BaseModel):
             "overdue",
             "pending_l3",
             "outstanding",
+            "matured",
             "unknown_payment",
             "missing_amount",
             "missing_due",
@@ -181,6 +184,7 @@ def cash(rows, start, end, asof, zone):
             if paid:
                 mark("settled")
         if due and first <= due < min(today, last) and (not paid or d["actual"]):
+            mark("matured")
             matured.append(paid and d["days_late"] <= 0)
         if paid:
             mark("confirmed")
@@ -334,6 +338,8 @@ def report(s, actor, scope, filters, cid):
             raise ValueError
         if q.week and (q.kind != "brief" or not 1900 <= q.week.year <= 2200):
             raise ValueError
+        if q.kind != "metrics" and (q.workflow or q.received):
+            raise ValueError
         if q.start or q.end:
             if (
                 not q.start
@@ -471,6 +477,13 @@ def report(s, actor, scope, filters, cid):
                 details.append(d)
         for d in details:
             if finance:
+                d["team"] = (
+                    "VP"
+                    if d["issue"] == "WAIT_VP"
+                    else "AP and IT"
+                    if d["payment"] in ("UNKNOWN", "DISPATCHING")
+                    else "AP"
+                )
                 d["business_number"] = rows[d["invoice_id"]]["facts"].get("invoice_number")
             d["report"] = dict(
                 start=start.isoformat(),
@@ -509,6 +522,46 @@ def report(s, actor, scope, filters, cid):
             for c in usage.summary(db, i, v, cutoff)["attempts"]
         ]
         if finance:
+            if q.kind == "brief":
+                monday = start.astimezone(zone).date()
+                result["previous_week"] = (
+                    (monday - 7 * DAY).isoformat() if monday.year > 1900 else None
+                )
+                result["next_week"] = (
+                    (monday + 7 * DAY).isoformat() if monday.year < 2200 else None
+                )
+                # Exclude partial weeks, projections and incomplete initial history.
+                prior_start = midnight(monday - 7 * DAY, zone)
+                if end <= instant and any(
+                    h[0]["at"] <= prior_start for h in histories.values()
+                ):
+                    previous = {
+                        i: items[-1]
+                        for i, h in histories.items()
+                        if (items := [e for e in h if e["at"] < start])
+                    }
+                    previous = {i: dict(r, changed=r["at"]) for i, r in previous.items()}
+                    prior, _ = cash(
+                        previous, prior_start, start, start - timedelta(microseconds=1), zone
+                    )
+                    if not any(
+                        snapshot["counts"].get(key)
+                        for snapshot in (prior, summary)
+                        for key in (
+                            "missing_amount",
+                            "missing_due",
+                            "unknown_payment",
+                            "disputed",
+                        )
+                    ):
+                        result["changes"] = {
+                            k: v - prior["totals_minor"][k]
+                            for k, v in summary["totals_minor"].items()
+                        }
+                        if all(x["on_time"]["matured"] for x in (prior, summary)):
+                            result["on_time_change"] = 100 * (
+                                summary["on_time"]["rate"] - prior["on_time"]["rate"]
+                            )
             processed = economics(cohort, entries, calls)
             processed.update(
                 unlinked_fees_minor=sum(e["amount_minor"] for e in unlinked),
@@ -582,6 +635,21 @@ def report(s, actor, scope, filters, cid):
         if role != "IT":
             if not finance:
                 details = [d for d in details if d["invoice_id"] in cohort]
+            if q.received or q.workflow:
+                details = [
+                    d
+                    for d in details
+                    if d["invoice_id"] in cohort
+                    and (
+                        not q.received
+                        or histories[d["invoice_id"]][0]["at"].astimezone(zone).date()
+                        == q.received
+                    )
+                    and (
+                        not q.workflow
+                        or rows[d["invoice_id"]]["facts"]["workflow"] == q.workflow
+                    )
+                ]
             if q.bucket:
                 details = [d for d in details if q.bucket in d["buckets"]]
             for d in details:
@@ -589,6 +657,7 @@ def report(s, actor, scope, filters, cid):
                     set(d["buckets"])
                     - {
                         "outstanding",
+                        "matured",
                         "scheduled",
                         "settled",
                         "confirmed",

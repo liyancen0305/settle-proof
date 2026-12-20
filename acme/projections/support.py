@@ -4,6 +4,7 @@ import json
 from collections import Counter
 from datetime import date, datetime
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -263,18 +264,27 @@ def browse(s, actor, scope, filters, cid):
             events = []
             counts = Counter()
             actions = set()
+            zone = ZoneInfo(s.app.settings.zone)
+            total_visible = 0
             for e in db.execute(
                 """select event_id,audit_event.invoice_id,audit_event.version,actor_id,action,recorded_at,mode,
-            json_extract(facts,'$.invoice_number') number,json_extract(facts,'$.supplier') supplier,
-            json_extract(facts,'$.approval.state') approval,entity
-            from audit_event left join snapshot on ref=after_ref
+            json_extract(next.facts,'$.invoice_number') number,json_extract(next.facts,'$.supplier') supplier,
+            json_extract(next.facts,'$.approval.state') approval,entity,
+            json_extract(prior.facts,'$.approval.state') previous_approval,
+            json_extract(prior.facts,'$.amount_minor') previous_minor,
+            json_extract(next.facts,'$.amount_minor') amount_minor,
+            json_extract(prior.facts,'$.payment') previous_payment,
+            json_extract(next.facts,'$.payment') payment,
+            json_extract(next.facts,'$.validation_ref') is not null validated,
+            json_extract(next.facts,'$.approval.effective') level
+            from audit_event left join snapshot next on next.ref=after_ref left join snapshot prior on prior.ref=before_ref
             where (audit_event.invoice_id is not null or entity='controls') and entity not in ('support','usage') and mode in ('offline','live') and event_id<=? and recorded_at<=? order by event_id desc""",
                 (q.cutoff, at),
             ):
                 inv = e["invoice_id"]
                 if not has("read", inv) or not has("audit", inv) or not has("evidence", inv):
                     continue
-                day = date.fromisoformat(e["recorded_at"][:10])
+                day = datetime.fromisoformat(e["recorded_at"]).astimezone(zone).date()
                 if (
                     q.start
                     and day < q.start
@@ -325,6 +335,7 @@ def browse(s, actor, scope, filters, cid):
                     ).fetchone()
                 ):
                     category = "Manual Overrides"
+                total_visible += 1
                 if category:
                     counts[category] += 1
                 if q.category and category != q.category:
@@ -339,6 +350,8 @@ def browse(s, actor, scope, filters, cid):
             ) | dict(cutoff=cutoff, as_of=at)
             stop = q.cursor + q.limit
             return dict(
+                total_visible=total_visible,
+                local_zone=zone.key,
                 counts=dict(counts),
                 actions=sorted(actions),
                 events=events if q.download else events[q.cursor : stop],

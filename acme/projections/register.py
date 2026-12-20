@@ -96,13 +96,14 @@ def register(s, actor, filters, cid):
         }
         if not all(grants.values()):
             return error("DENIED", cid)
-        for i, event, raw, owner, override in db.execute("""
+        for i, event, raw, owner, override, modified in db.execute("""
             with latest as (select a.invoice_id,max(a.event_id) as event_id
             from audit_event a join invoice i on i.invoice_id=a.invoice_id and i.current_version=a.version
             join snapshot s on s.ref=a.after_ref where json_type(s.facts,'$.workflow')='text' group by a.invoice_id),
             owners as (select subject,min(owner) owner from task where closed is null group by subject),
             overrides as (select distinct invoice_id from case_entry where json_extract(data,'$.verdict')='approve')
-            select l.invoice_id,l.event_id,s.facts,o.owner,v.invoice_id
+            select l.invoice_id,l.event_id,s.facts,o.owner,v.invoice_id,
+            exists(select 1 from audit_event m where m.invoice_id=l.invoice_id and m.action='edit_amount')
             from latest l join audit_event a using(event_id) join snapshot s on s.ref=a.after_ref
             left join owners o on o.subject=l.invoice_id left join overrides v on v.invoice_id=l.invoice_id order by l.invoice_id"""):
             if any("*" not in g and i not in g for g in grants.values()):
@@ -128,7 +129,7 @@ def register(s, actor, filters, cid):
                 )
                 if finance
                 else (
-                    bool(f.get("edit")),
+                    bool(modified),
                     bool(override),
                     bool((f.get("agent") or {}).get("corrections")),
                     state == "REJECTED",

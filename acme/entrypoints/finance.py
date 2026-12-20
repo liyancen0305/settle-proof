@@ -31,6 +31,8 @@ def install(app, service, describe, actors):
             "start",
             "end",
             "measure",
+            "received",
+            "workflow",
             "cursor",
             "limit",
             "cutoff",

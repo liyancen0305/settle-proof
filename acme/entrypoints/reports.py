@@ -100,5 +100,16 @@ def report_pdf(name, data):
             line(
                 f"{event['actor_id']}   |   {event['action'].replace('_', ' ')}   |   {event['mode']}"
             )
+            if (
+                event.get("previous_minor") is not None
+                and event["previous_minor"] != event["amount_minor"]
+            ):
+                line(
+                    f"Amount changed from {money(event['previous_minor'])} to {money(event['amount_minor'])}"
+                )
+            if event.get("approval") and event["approval"] != event["previous_approval"]:
+                line(
+                    f"Authorization · {event['previous_approval'] or 'None'} to {event['approval']}"
+                )
     pdf.save()
     return output.getvalue()

@@ -1,5 +1,9 @@
 {% if brief.kind=='brief' %}
 <h2>Monday Morning Brief</h2>
+{% if brief.previous_week is defined %}
+<p>{{ brief.pending_l3 }} high-value approvals pending · {{ money(brief.totals_minor.pending_l3_amount) }}. Overdue {{ money(brief.totals_minor.overdue) }}. Weekly plan {{ money(brief.totals_minor.scheduled) }} including {{ money(brief.totals_minor.settled) }} settled.</p>
+<nav class="shortcuts">{% if brief.previous_week %}<a href="/?week={{ brief.previous_week }}">Previous Week</a>{% endif %}{% if brief.next_week %}<a href="/?week={{ brief.next_week }}">Next Week</a>{% endif %}</nav>
+{% endif %}
 {% if brief.export_params %}<a href="/exports/executive.csv?{{ brief.export_params|urlencode }}">Download executive CSV</a> · <a href="/exports/executive.pdf?{{ brief.export_params|urlencode }}">Executive Report PDF</a>{% endif %}
 <form method="get" action="/"><label>Week containing<input name="week" type="date" required value="{{ brief.local_start }}"></label><button>Show week</button></form>
 {% endif %}
@@ -9,10 +13,11 @@
 {% if brief.totals_minor is defined %}
 {% set t=brief.totals_minor %}
 <div class="figures">
-{% for label,k in [('Scheduled','scheduled'),('Settled portion','settled'),('Due and unscheduled','due_unscheduled'),('Overdue unpaid','overdue'),('Blocked exposure','blocked')] %}<article><a href="{{ request.url.include_query_params(bucket=k,cursor=0,cutoff=brief.cutoff,as_of=brief.report_at) }}">{{ label }}</a><h3>{{ money(t[k]) }}</h3></article>{% endfor %}
-<article><a href="{{ request.url.include_query_params(bucket='pending_l3',cursor=0,cutoff=brief.cutoff,as_of=brief.report_at) }}">High-Value Pending Approval · Pending L3</a><h3>{{ money(t.pending_l3_amount) if t.pending_l3_amount is defined }} · {{ brief.pending_l3 }}</h3></article></div>
-{% if t.outstanding is defined %}<article><a href="{{ request.url.include_query_params(bucket='outstanding',cursor=0,cutoff=brief.cutoff,as_of=brief.report_at) }}">Outstanding Payables</a><h3>{{ money(t.outstanding) }}</h3></article>{% endif %}
-{% if brief.on_time %}<article><strong>On-Time Payment Rate · {{ '%.1f%%'|format(brief.on_time.rate*100) if brief.on_time.matured else 'Unavailable' }}</strong> · {{ brief.on_time.on_time }}/{{ brief.on_time.matured }} known matured obligations</article>{% endif %}
+{% for label,k in [('Scheduled','scheduled'),('Settled portion','settled'),('Due and unscheduled','due_unscheduled'),('Overdue unpaid','overdue'),('Blocked exposure','blocked')] %}<article><a href="{{ request.url.include_query_params(bucket=k,cursor=0,cutoff=brief.cutoff,as_of=brief.report_at) }}">{{ label }}</a><h3>{{ money(t[k]) }}</h3>{% if brief.changes %}<small>Weekly change {{ money(brief.changes[k]) }}</small>{% endif %}</article>{% endfor %}
+<article><a href="{{ request.url.include_query_params(bucket='pending_l3',cursor=0,cutoff=brief.cutoff,as_of=brief.report_at) }}">High-Value Pending Approval · Pending L3</a><h3>{{ money(t.pending_l3_amount) if t.pending_l3_amount is defined }} · {{ brief.pending_l3 }}</h3>{% if brief.changes %}<small>Weekly change {{ money(brief.changes.pending_l3_amount) }}</small>{% endif %}</article></div>
+{% if t.outstanding is defined %}<article><a href="{{ request.url.include_query_params(bucket='outstanding',cursor=0,cutoff=brief.cutoff,as_of=brief.report_at) }}">Outstanding Payables</a><h3>{{ money(t.outstanding) }}</h3>{% if brief.changes %}<small>Weekly change {{ money(brief.changes.outstanding) }}</small>{% endif %}</article>{% endif %}
+{% if brief.on_time %}<article><a href="{{ request.url.include_query_params(bucket='matured',cursor=0,cutoff=brief.cutoff,as_of=brief.report_at) }}">On-Time Payment Rate</a> <strong>· {{ '%.1f%%'|format(brief.on_time.rate*100) if brief.on_time.matured else 'Unavailable' }}</strong> · {{ brief.on_time.on_time }}/{{ brief.on_time.matured }} known matured obligations{% if brief.on_time_change is defined %} · {{ '%+.1f'|format(brief.on_time_change) }} percentage points{% endif %}</article>
+{% if brief.kind=='brief' and not brief.changes %}<small>Weekly comparisons need two completed weeks with comparable coverage.</small>{% endif %}{% endif %}
 <p>Categories overlap. Scheduled includes the settled portion. Count it once. Known amounts only. {{ brief.counts.get('missing_amount',0) }} amounts missing · {{ brief.counts.get('unknown_payment',0) }} awaiting confirmation · {{ brief.counts.get('missing_due',0) }} missing due dates.</p>
 <h2>Cash Flow Outlook</h2>
 {% set peak=[t.due_7,t.plan_7,t.due_30,t.plan_30,1]|max %}
@@ -33,13 +38,14 @@ Unallocated fees {{ money(cost.unlinked_fees_minor) }} · Synthetic finance evid
 </details></article>
 {% endif %}
 {% if brief.detail is defined %}
-<h2>{{ 'Requires Attention' if brief.kind=='brief' else 'Invoice detail' }}</h2>
+<h2 id="supporting">{{ 'Requires Attention' if brief.kind=='brief' else 'Invoice detail' }}</h2>
+{% if request.query_params.received or request.query_params.workflow %}<p>Showing {{ request.query_params.received or request.query_params.workflow }} · <a href="{{ request.url.remove_query_params(['received','workflow','cursor']) }}">All receipts</a></p>{% endif %}
 {% if brief.bucket %}<p>Showing {{ brief.bucket|replace('_',' ') }} only · <a href="{{ request.url.remove_query_params(['bucket','cursor']) }}">All receipts</a></p>{% endif %}
 {% if brief.kind=='brief' and not brief.bucket and not brief.detail|selectattr('attention')|list %}<p>No exceptions on this page.</p>{% endif %}
 {% for d in brief.detail %}
 {% if brief.kind=='brief' and not brief.bucket and not d.attention and (loop.first or loop.previtem.attention) %}<h2>Other commitments and settlements</h2>{% endif %}
 <article><a href="{{ d.url }}">Decision Receipt · {{ d.business_number or "Invoice" }} v{{ d.version }}</a> · <b>{{ money(d.amount_minor) }}</b>
-<p>{{ human(d.issue) if human is defined else d.issue }} · {{ d.age_hours }} hours in state · {{ d.buckets|join(' / ')|replace('_',' ') }}</p>
+<p>{{ human(d.issue) if human is defined else d.issue }} · {{ d.age_hours }} hours in state · {% if d.team %}{{ d.team }} · {% endif %} {{ d.buckets|join(' / ')|replace('_',' ') }}</p>
 Due {{ d.due or 'N/A' }} · Planned {{ d.plan or 'N/A' }} · Settled {{ d.actual or 'N/A' }}{% if d.days_late!=none %} · {{ d.days_late }} days relative to due date{% endif %}</article>
 {% else %}<p>No invoices in this view.</p>{% endfor %}
 {% if brief.next_cursor %}<a href="{{ request.url.include_query_params(cursor=brief.next_cursor,cutoff=brief.cutoff,as_of=brief.report_at) }}">More receipts</a>{% endif %}

@@ -144,3 +144,102 @@ def test_offline_probe(tmp_path):
 
     run_http(s, verify)
     assert len(calls) == 2
+
+
+@pytest.mark.allow_hosts(["127.0.0.1"])
+def test_review_access_and_currency(tmp_path):
+    from test_s08_approval import ready
+    from test_s12_intake import headers
+    from test_s13_review import view
+
+    from acme.adapters.storage import opaque
+
+    s, item, facts = ready(tmp_path)
+
+    async def verify(c):
+        await c.get("/")
+        for actor in ("approver", "manager", "vp", "auditor", "it", "it_peer", "editor"):
+            await switch(c, actor)
+            assert (await c.get("/simulator")).status_code == 403
+            assert (
+                await c.post(
+                    "/api/v1/scenarios/preview", json={}, headers=await headers(c, opaque())
+                )
+            ).status_code == 403
+            if actor != "auditor":
+                assert (await c.get("/exports/invoices.csv")).status_code == 403
+        row = next(r for r in view(s, item)["rows"] if r["name"] == "total")
+
+        async def edit(amount):
+            return await c.post(
+                "/api/v1/invoices/" + item.invoice_id + "/revisions",
+                headers=await headers(c, opaque()) | {"If-Match": str(facts["row_version"])},
+                json=dict(
+                    amount_usd=amount,
+                    version=1,
+                    evidence_ids=[row["id"]],
+                    reason="Check source amount",
+                ),
+            )
+
+        for value in ("0", "0.00", "0.001", "NaN", "Infinity", "-1", "1e4", "1,000", 2500):
+            assert (await edit(value)).status_code == 422
+        assert (await edit("2500.00")).status_code == 200
+        updated = s.query(
+            s.fixture("editor"), item.invoice_id, dict(kind="verification", version=2)
+        )["f"]
+        assert updated["edit"]["amount_minor"] == 250000
+        assert updated["amount_minor"] == facts["amount_minor"]
+        assert (await edit("10.00")).status_code == 412
+
+    run_http(s, verify)
+
+
+@pytest.mark.allow_hosts(["127.0.0.1"])
+def test_display_percent_and_money(tmp_path):
+    from test_s03_intake import service
+    from test_s12_intake import headers
+
+    from acme.adapters.storage import opaque
+
+    s = service(tmp_path)
+
+    async def verify(c):
+        await c.get("/")
+        await switch(c, "manager")
+
+        async def change(name, value):
+            h = await headers(c, opaque())
+            return await c.post(
+                "/api/v1/settings/changes",
+                headers={"Origin": h["Origin"]},
+                data=dict(
+                    command_id=h["Idempotency-Key"],
+                    csrf=h["X-CSRF-Token"],
+                    revision="0",
+                    area="business",
+                    reason="Check business inputs",
+                    display="scaled",
+                    field=name,
+                    value=value,
+                ),
+                follow_redirects=False,
+            )
+
+        for name, value in (
+            ("sample_rate", "100.01"),
+            ("sample_rate", "0.001"),
+            ("l2_ceiling", "1e6"),
+            ("l2_ceiling", "1000.001"),
+        ):
+            assert (await change(name, value)).status_code == 422
+        for name, value, expected in (
+            ("sample_rate", "10", 1000),
+            ("l2_ceiling", "100000.00", 10000000),
+        ):
+            assert (await change(name, value)).status_code == 303
+            section = (await c.get("/api/v1/settings")).json()["business"]
+            assert section["history"][-1]["diff"][name] == expected
+            assert section["current"][name] != expected
+
+    run_http(s, verify)
