@@ -86,7 +86,7 @@ document.addEventListener("submit",async event=>{
       const prior=document.querySelector("main > article");
       if(prior)prior.replaceWith(doc.querySelector("main > article"));
       document.querySelector("#title").textContent=doc.querySelector("#title").textContent;
-      const pinned="main > a[href*='/receipt?']";
+      const pinned="main .record-links a[href*='/receipt?']";
       if(doc.querySelector(pinned))document.querySelector(pinned).href=doc.querySelector(pinned).href;
       bindViewers();
       warning.textContent="Facts changed. Review again. Unsent note · "+draft;
@@ -116,7 +116,7 @@ document.addEventListener("submit",async event=>{
       updated.prepend(done);
       document.querySelector("#review").replaceWith(updated);
       document.querySelector(".record").replaceWith(doc.querySelector(".record"));
-      document.querySelector("main > a[href*='/receipt?']").href=doc.querySelector("main > a[href*='/receipt?']").href;
+      document.querySelector("main .record-links a[href*='/receipt?']").href=doc.querySelector("main .record-links a[href*='/receipt?']").href;
       bindViewers();
     }
   }catch{warning.textContent="Refresh to confirm the result before trying again."}

@@ -13,7 +13,7 @@
 <button>Filter</button><a href="/invoices">Clear</a></form>
 <h2>{{ rows.total }} matching invoices</h2>
 {% set cols=[('invoice_number','Invoice'),('supplier','Supplier'),('amount_minor','Amount'),('priority','Priority'),('due_date','Due Date'),('approval','Approval Status'),('payment','Payment Status')] %}
-<nav class="shortcuts">Sort by {% for k,label in cols %}<a href="{{ request.url.include_query_params(sort=k,direction='desc' if q.get('sort')==k and q.get('direction')!='desc' else 'asc',cursor=0) }}">{{ label }} {{ '↓' if q.direction=='desc' else '↑' if q.sort==k else '' }}</a>{% endfor %}</nav>
+<nav class="shortcuts">Sort by {% for k,label in cols %}<a href="{{ request.url.include_query_params(sort=k,direction='desc' if q.get('sort')==k and q.get('direction')!='desc' else 'asc',cursor=0) }}">{{ label }} {{ ('↓' if q.direction=='desc' else '↑') if q.get('sort','due_date')==k else '' }}</a>{% endfor %}</nav>
 {% for r in rows['items'] %}
 <article><div class="facts">
 {% for k,label in cols %}<div><small>{{ label }}</small>{% if k=='invoice_number' %}<a href="/invoices/{{ r.invoice_id }}/versions/{{ r.version }}">{{ r[k] or 'View invoice' }}</a>{% elif k=='amount_minor' %}{{ money(r[k]) }}{% elif k in ('approval','payment') %}{{ human(r[k]) }}{% else %}{{ r[k] or 'Unknown' }}{% endif %}</div>{% endfor %}

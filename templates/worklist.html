@@ -24,7 +24,7 @@
 {% if 'edit' in user.capabilities %}
 <details class="intake" {% if not rows.total and home %}open{% endif %}><summary>Upload invoices</summary>{% include "upload.html" %}</details>
 {% endif %}
-<header class="list-title"><h2>{{ rows.total }} visible invoices</h2><a href="/invoices">All invoices</a></header>
+<header class="list-title"><h2>{{ rows.total }} open invoices</h2><a href="/invoices">All open</a></header>
 {% for r in rows['items'] %}
 <article class="work" data-number="{{ r.business_number }}">
 <div class="facts">
@@ -32,7 +32,8 @@
 <div><small>Invoice</small><a href="/invoices/{{ r.invoice_id }}/versions/{{ r.version }}">{{ r.business_number or 'Review invoice' }}</a></div>
 <div><small>Amount</small><strong>{{ money(r.amount_minor) }}</strong></div>
 <div><small>Due Date</small>{{ r.due_date or 'Verify date' }} <b class="hold">{{ r.due_flag }}</b></div>
-<div><small>Assigned To</small>{{ r.assigned }}</div>
+<div><small>Assigned To</small>{{ r.assigned }}
+{% if r.has_task and 'verify' in user.capabilities %}<small><a href="/tasks/{{ r.task_id }}">Manage task</a></small>{% endif %}</div>
 <div><small>Current Status</small><b class="{{ 'positive' if r.ready else 'hold' if r.blocked }}">{{ r.status }}</b></div>
 <div><small>Blocking Reason</small>{% with x=r %}{% include "reasons.html" %}{% endwith %}</div>
 <div><small>Next Action</small><a {% if r.ready %}class="action"{% endif %} href="{{ r.destination }}">{{ r.action }}</a>{% if r.required and not r.ready %}<small>{{ r.guidance }}</small>{% endif %}</div>

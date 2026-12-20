@@ -5,7 +5,7 @@
 <strong>{{ rows.business_number }} · {{ rows.supplier or 'Supplier unknown' }} · {{ money(rows.amount_minor) }} {{ rows.currency or '' }} · Due {{ rows.due_date or 'Unknown' }}</strong>
 <p>{{ rows.guidance }}</p>
 <div class="facts">
-<div><small>Approval level</small>{{ 'L'~a.effective if a.effective else 'Not assessed' }} · {{ a.reasons|default([])|join(' · ') or 'No trigger recorded' }}</div>
+<div><small>Approval level</small>{{ 'L'~a.effective if a.effective else 'Not assessed' }} · {% for reason in a.reasons %}{{ human(reason) }}{{ ' · ' if not loop.last }}{% else %}No trigger recorded{% endfor %}</div>
 <div><small>Current step · {{ human(a.state) }}</small>{{ rows.assigned }} · Owner {{ rows.owner or 'Unknown' }} · {{ 'Required '~rows.required if rows.required else 'No active step' }}{% if rows.required=='AP' and 'VP' in a.obligations %} then VP{% endif %}</div>
 <div><small>Validation · {{ rows.validation }}</small>AI Review · {{ rows.review }}</div>
 <div><small>Payment</small>{{ human(rows.payment) }}</div>

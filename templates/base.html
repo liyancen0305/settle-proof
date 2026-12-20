@@ -29,7 +29,7 @@
 </div>
 </aside>
 <div class="content">
-<header class="bar"><strong>{{ user.actor }} · {{ user.role }} (synthetic)</strong>
+<header class="bar"><strong>{{ user.actor }} · {{ user.role }} (synthetic{% if user.synthetic %} · {{ user.synthetic }}{% endif %})</strong>
 <span>Pilot stage · {{ user.pilot or user.profile|title }}</span><span>Inference · {{ user.mode|title }}</span>
 <span>Simulated payments</span><span>Dispatch · {{ 'Paused' if user.paused else 'Enabled' }}</span></header>
 <main tabindex="-1" id="main" aria-labelledby="title">

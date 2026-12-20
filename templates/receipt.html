@@ -14,7 +14,8 @@
 {% if p.state=="PAID" %}<p><strong>Simulated debit recorded</strong> · No real funds moved.</p>
 {% elif p.state=="PLANNED" and p.attempts==0 %}<p><strong>Scheduled · No debit attempted</strong> at this cutoff.</p>
 {% elif p.state in ("UNKNOWN","DISPATCHING") %}<p role="alert">Settlement unconfirmed. Check the bank journal before any retry.</p>{% endif %}
-{% if o.reason_codes %}<p class="finding">{{ o.reason_codes|join(' · ') }} · {{ o.owner or '—' }} · {{ o.next_action }}</p>{% endif %}</article>
+{% if a.state in ['WAIT_AP','WAIT_VP'] %}<p>Awaiting independent {{ a.state[5:] }} review. No payment authorization yet.</p>
+{% elif o.reason_codes %}<p class="finding">{{ o.reason_codes|join(' · ') }} · {{ o.owner or '—' }} · {{ o.next_action }}</p>{% endif %}</article>
 {% macro field(row) %}
 <p class="reading"><span><b>{{ row.name }}</b> · Original {{ row.value }}
 {% if row.name=='total' and h.discrepancy %} · Draft {{ money(h.discrepancy.before) }} → Verified {{ money(h.discrepancy.after) }} · Amount mismatch{% endif %}
@@ -69,10 +70,10 @@ Original blocking flag {{ c.blocking }} · {{ c.cause or c.code }} · Waiting pa
 Segregation {{ a.segregation }} · Editors {{ a.editors|join(', ') or 'none recorded' }}
 {% else %}Withheld{% endif %}</article>
 <article><h2>Payment Summary</h2>
-<b>Simulated Payment · {{ p.state }}</b>
+<b>Simulated Payment · {{ human(p.state) }}</b><details><summary>Payment state code</summary>{{ p.state }}</details>
 {% if request.query_params.payments %}<a href="/payments?view={{ request.query_params.payments|urlencode }}&amp;selected={{ p.payment_id }}">Return to Payments</a>{% endif %}
 {% if p.state in ("UNKNOWN","DISPATCHING") %}<a href="/payments?view=Unconfirmed&amp;selected={{ p.payment_id }}">Payment unconfirmed · Do not retry</a>{% endif %}
-{% if visible %}
+{% if visible and p.state!="NOT_CREATED" %}
 <p>{{ p.payment_id or 'No payment ID' }} · Payee {{ p.payee_id or 'unverified' }} {% if p.suffix %}ending {{ p.suffix }}{% endif %} · {{ money(o.amount_minor) }} {{ o.currency or '' }}</p>
 <p>Due {{ o.due_date or 'unknown' }} · Scheduled {{ p.target_date or '—' }} · Actual {{ p.last_observation.settled_at if p.state=='PAID' else '—' }} · Transaction {{ p.bank_reference or '—' }}</p>
 <details><summary>Attempts {{ p.attempts|default('N/A') }} · Failures and schedule history</summary>

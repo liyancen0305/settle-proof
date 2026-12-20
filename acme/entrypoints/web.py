@@ -50,6 +50,9 @@ def local_time(value, zone="America/Chicago"):
 
 def human(value):
     return {
+        "AMOUNT_L1": "Within the automatic approval limit",
+        "SAMPLE_REVIEW": "Selected for independent AP sampling",
+        "AWAITING_AUTHORIZATION": "Awaiting authorization",
         "WAIT_AP": "Pending AP approval",
         "WAIT_VP": "Pending VP approval",
         "NOT_CREATED": "Not created",
@@ -398,9 +401,15 @@ def create_app(service, *, worker=True, approval_demo=False):
         with service.stores.connect() as db, db:
             db.execute("begin")
             now = service._now()
-            for result in db.execute("""select invoice_id,version,invoice_number,amount_minor,actor_id,step,outcome,recorded_at
+            for result in db.execute("""select invoice_id,version,invoice_number,amount_minor,actor_id,step,outcome,recorded_at,round_id as stable
                 from decision join approval_round using(round_id) join authorization_basis using(basis_id)
-                join invoice_version using(invoice_id,version) order by recorded_at desc,round_id,step"""):
+                join invoice_version using(invoice_id,version)
+                union all
+                select t.subject,t.version,v.invoice_number,v.amount_minor,e.actor_id,t.kind,e.action,t.closed,t.task_id
+                from task t join task_transition tr on t.task_id=tr.task_id and tr.phase='closed'
+                join audit_event e on e.event_id=tr.event_id join invoice_version v on v.invoice_id=t.subject and v.version=t.version
+                where t.closed is not null and e.action!='decide'
+                order by recorded_at desc,stable,step"""):
                 if not allowed(db, user["actor"], "read", result["invoice_id"], now):
                     continue
                 row = dict(result)

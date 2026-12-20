@@ -9,7 +9,7 @@
 {% if kind=="health" %}
 <h1 id="title">IT Home</h1>
 <p><a href="/ops">Refresh</a> · <a href="/metrics">IT Metrics</a></p>
-<h2>System Health Overview</h2><article>Last successful review · {{ d.last_success.at if d.last_success and d.last_success.at else 'None recorded' }}
+<h2>System Health Overview</h2><article>Last successful review · {{ local_time(d.last_success.at) if d.last_success and d.last_success.at and local_time is defined else 'None recorded' }}
 {% if d.refreshed %} · Refreshed <time id="heartbeat">{{ local_time(d.refreshed) }}</time>{% endif %}
 <p>Worker {{ d.worker }} · Heartbeat age {{ d.heartbeat_age if d.heartbeat_age!=none else 'N/A' }} seconds · Ready {{ d.ready }} · Oldest eligible {{ d.oldest if d.oldest!=none else 'N/A' }} seconds</p>
 Outstanding payments {{ d.outstanding }} · Unknown {{ d.unknown }} · Investigate unknown payments with AP by original payment ID lookup only.</article>

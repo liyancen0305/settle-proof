@@ -213,3 +213,17 @@ main .shortcuts a[aria-current] {background:#005950;color:white}
 .plot>div {display:grid;grid-template-columns:minmax(7rem,1fr) minmax(3rem,2fr) minmax(2rem,auto);align-items:center;gap:.5rem;margin:.6rem 0}
 .plot progress {width:100%;accent-color:#00766b}
 @media(max-width:900px){.charts{grid-template-columns:1fr}}
+@media(max-width:600px){
+ main .tiles {grid-template-columns:repeat(2,minmax(0,1fr));gap:.45rem}
+ main .tiles>a {padding:.65rem;font-size:.9rem}
+ main .tiles strong {font-size:1.1rem}
+ main .search {display:flex;gap:.45rem;align-items:flex-end}
+ main .search>label {width:48%;font-size:.9rem}
+ main .search input,main .search select {width:100%;margin:.2rem 0 .45rem;padding:.48rem}
+ .shortcuts {font-size:.9rem}
+ main h1 {font-size:1.55rem}
+}
+@media(min-width:1350px){
+ main .tiles:has(a:nth-child(5)){grid-template-columns:repeat(5,minmax(0,1fr))}
+ main .tiles strong {font-size:1.25rem}
+}

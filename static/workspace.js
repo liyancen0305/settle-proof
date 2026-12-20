@@ -25,7 +25,7 @@ if(returnLink && document.referrer){
 }
 if(location.hash==="#progress") document.querySelector("#progress")?.setAttribute("open","");
 if(new URLSearchParams(location.search).get("switched")==="1"){
-  localStorage.setItem("sessionChanged",crypto.randomUUID());
+  if(performance.getEntriesByType("navigation")[0]?.type==="navigate")localStorage.setItem("sessionChanged",crypto.randomUUID());
 }
 window.addEventListener("storage",event=>{
   if(event.key==="sessionChanged"){

@@ -217,6 +217,7 @@ def describe(db, service, actor, now, f, row, detail):
             or blocked
             or stage in ("INGESTED", "EXTRACTING", "VALIDATING", "REVIEWING")
         ),
+        has_task=bool(task),
         task_id=task.get("task_id", i),
         warnings=task.get("alerts", []),
         due_flag=task.get("due_flag", ""),

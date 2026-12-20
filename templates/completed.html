@@ -2,7 +2,7 @@
 {% block content %}
 <h1 id="title">Completed Tasks</h1>
 <form class="search"><label>Invoice, actor, date or result<input name="search" value="{{ search }}"></label><button>Search</button><a href="/completed">Clear</a></form>
-<p>{{ rows|length }} step decisions · Each decision applies only to the named step. Check the receipt for subsequent events.</p>
+<p>{{ rows|length }} completed steps · Each result applies only to the named step. Check the receipt for subsequent events.</p>
 {% for r in rows %}
 <article class="facts">
 <div><small>Invoice</small>{{ r.invoice_number or "Unknown" }}</div><div><small>Amount</small>{{ money(r.amount_minor) }}</div>
