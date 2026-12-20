@@ -91,3 +91,11 @@ if(scenario){
     },250);
   });
 }
+if(document.querySelector("#heartbeat")){
+  let dirty=false;
+  document.addEventListener("input",()=>{dirty=true});
+  setInterval(()=>{
+    if(!dirty && !document.hidden && document.activeElement===document.body &&
+      !window.scrollY && !document.querySelector("main details[open]"))location.reload();
+  },60000);
+}

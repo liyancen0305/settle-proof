@@ -9,7 +9,8 @@
 {% if kind=="health" %}
 <h1 id="title">IT Home</h1>
 <p><a href="/ops">Refresh</a> · <a href="/metrics">IT Metrics</a></p>
-<h2>System Health Overview</h2><article>Last successful review · {{ d.last_success or 'None recorded' }}
+<h2>System Health Overview</h2><article>Last successful review · {{ d.last_success.at if d.last_success and d.last_success.at else 'None recorded' }}
+{% if d.refreshed %} · Refreshed <time id="heartbeat">{{ local_time(d.refreshed) }}</time>{% endif %}
 <p>Worker {{ d.worker }} · Heartbeat age {{ d.heartbeat_age if d.heartbeat_age!=none else 'N/A' }} seconds · Ready {{ d.ready }} · Oldest eligible {{ d.oldest if d.oldest!=none else 'N/A' }} seconds</p>
 Outstanding payments {{ d.outstanding }} · Unknown {{ d.unknown }} · Investigate unknown payments with AP by original payment ID lookup only.</article>
 {% for p in d.investigations %}<a href="/payments?view=Unconfirmed&amp;selected={{ p.payment_id }}">Payment unconfirmed · Do not retry</a><form method="post" action="/api/v1/payments/{{ p.payment_id }}/lookup">{{ security(p.row_version) }}{{ p.state }} · {{ p.payment_id }} <button>Look up original payment</button></form>{% endfor %}
@@ -17,7 +18,10 @@ Outstanding payments {{ d.outstanding }} · Unknown {{ d.unknown }} · Investiga
 <table><thead><tr><th>Cause</th><th>Count</th><th>Oldest (s)</th><th>Owner</th></tr></thead>
 <tbody>{% for cause,g in d.groups.items() %}<tr><td>{{ cause }}</td><td>{{ g.count }}</td><td>{{ g.oldest }}</td><td>{{ g.owner }}</td></tr>{% else %}<tr><td colspan="4">No open failures</td></tr>{% endfor %}</tbody></table>
 {% for j in d.jobs %}
-<article><details {% if j.repair_id %}open{% endif %}><summary>Job {{ j.event_id }} · {{ j.reason }}</summary>
+<article><strong>{{ j.stage|replace('_',' ')|title }} · {{ j.attempts }} attempts</strong>
+<p>Assigned to {{ j.assignee or 'Unassigned' }} · {{ 'Dependency unavailable' if j.reason=='UNAVAILABLE' else j.reason }}</p>
+{% if not j.assignee and not j.blocked and j.assignee is defined %}<form method="post" action="/api/v1/jobs/{{ j.event_id }}/claim">{{ security(j.row_version) }}<button>Claim</button></form>{% endif %}
+<details {% if j.repair_id %}open{% endif %}><summary>Job {{ j.event_id }} · {{ j.reason }}</summary>
 <p>{{ j.stage }} · {{ j.attempts }} attempts · Last successful stage {{ j.last_stage or "None" }} · Checkpoint {{ j.checkpoint }}</p>{{ allowance(j.budget) }}
 {% if j.linked_run %}<a href="/runs/{{ j.linked_run }}/trace">Restricted trace · {{ j.linked_run }}</a> · <a href="/feedback/{{ j.invoice_id }}">Technical feedback</a>{% endif %}
 {% if j.repair_id %}<p>Linked repair {{ j.repair_id }} · {{ j.repair.state }} · {{ j.repair.attempts }} attempts</p>{% endif %}
@@ -30,8 +34,8 @@ Outstanding payments {{ d.outstanding }} · Unknown {{ d.unknown }} · Investiga
 {% if d.recovery %}<h2>Restore reconciliation</h2>
 <p>Journal cutoff {{ d.recovery.cutoff }} · Checked through {{ d.recovery.checked if d.recovery.checked!=none else 'Pending' }} · {{ 'Resume blocked' if d.recovery.blocked else 'Coverage verified' }}</p>
 {% for incident in d.recovery.issues %}<p>{{ incident.reason }} · {{ incident.payment }} {{ incident.reference }}</p>{% endfor %}{% endif %}
-<h2>Model usage</h2><p>Failures {{ d.model_failures }} · {{ d.monthly.mode }} · {{ d.monthly.zone }} [{{ d.monthly.start }}, {{ d.monthly.end }}) · USD maximum {{ d.monthly.maximum }} · Reserved {{ d.monthly.reserved }} · Unbounded {{ d.monthly.unresolved }} · Remaining {{ d.monthly.remaining if d.monthly.remaining!=none else "Unknown" }} · Settled USD {{ d.monthly.known_usd }} · Unresolved fees {{ d.monthly.unknown }} · {{ d.monthly.sources }}</p>
-{% for i,b in d.budgets.items() %}<article>{{ i }}{{ allowance(b) }}</article>{% endfor %}
+<h2>Model usage</h2><progress aria-label="Monthly known USD" max="{{ d.monthly.maximum }}" value="{{ d.monthly.known_usd }}"></progress><p>Failures {{ d.model_failures }} · {{ d.monthly.mode }} · {{ d.monthly.zone }} [{{ d.monthly.start }}, {{ d.monthly.end }}) · USD maximum {{ d.monthly.maximum }} · Reserved {{ d.monthly.reserved }} · Unbounded {{ d.monthly.unresolved }} · Remaining {{ d.monthly.remaining if d.monthly.remaining!=none else "Unknown" }} · Settled USD {{ d.monthly.known_usd }} · Unresolved fees {{ d.monthly.unknown }} · {% for name,n in d.monthly.sources.items() %}{{ name }} · {{ n }} {% endfor %}</p>
+<details><summary>Per-invoice reservations · {{ d.budgets|length }} records</summary>{% for i,b in d.budgets.items() %}<article>{{ i }}{{ allowance(b) }}</article>{% endfor %}</details>
 <h2>Emergency Controls</h2>
 <p>Dispatch is {{ 'paused' if user.paused else 'enabled' }}. Holds remain in force after independent resume review.</p>
 {% if 'operate' in user.capabilities %}<a href="/settings#operate">Pause or request independent resume</a>{% endif %}

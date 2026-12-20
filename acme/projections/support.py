@@ -166,7 +166,11 @@ def health(db, s, now, actor):
         where run_id=? and checkpoint<=? and json_extract(result,'$.reason') is null order by checkpoint desc limit 1""",
             (j["linked_run"], j["checkpoint"]),
         ).fetchone()
+        assignment = db.execute(
+            "select actor from support where kind='claim' and parent=?", (str(w["event_id"]),)
+        ).fetchone()
         job.update(
+            assignee=assignment[0] if assignment else None,
             last_stage=last[0] if last else None,
             blocked=stop,
             repair=dict(link) if link else None,
@@ -195,6 +199,7 @@ def health(db, s, now, actor):
         )
     )
     return dict(
+        refreshed=now,
         worker=worker,
         heartbeat=seen,
         heartbeat_age=age(seen),

@@ -62,3 +62,23 @@ def test_scoped_pdf(tmp_path):
 
     run_http(service, verify)
     assert before == effects(service)
+
+
+def test_exhausted_claim(tmp_path):
+    from test_s15_operations import broken, read
+
+    from acme.application.support import Claim
+
+    service, job = broken(tmp_path)
+    command = Claim(job_id=job["event_id"])
+
+    def execute(actor):
+        return service.execute(
+            service.fixture(actor), command, job["row_version"], "claim-" + actor
+        )
+
+    assert execute("manager").code == "DENIED"
+    assert execute("it")["owner"] == "it"
+    assert execute("it")["state"] == "claimed"
+    assert execute("it_peer").code == "CONFLICT"
+    assert read(service)["jobs"][0]["assignee"] == "it"

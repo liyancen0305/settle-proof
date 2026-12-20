@@ -2,13 +2,17 @@ from fastapi import Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from acme.adapters.storage import opaque
-from acme.application.support import Created, Feedback, Lookup, Repair, Verdict
+from acme.application.support import Claim, Created, Feedback, Lookup, Repair, Verdict
 from acme.domain.records import Key, Record
 from acme.entrypoints.web import Problem, checked, mutation, query, templates
 
 
 class LookupBody(Record):
     payment_id: Key | None = None
+
+
+class ClaimBody(Claim):
+    job_id: int | None = None
 
 
 class RepairBody(Repair):
@@ -93,6 +97,7 @@ def install(app, s, describe, actors):
             raise Problem(422)
         cls = {
             LookupBody: Lookup,
+            ClaimBody: Claim,
             RepairBody: Repair,
             VerdictBody: Verdict,
             Feedback: Feedback,
@@ -110,8 +115,13 @@ def install(app, s, describe, actors):
                 "/payments?view=Unconfirmed&selected=" + cmd.payment_id, 303
             )
         return RedirectResponse(
-            "/ops" if cls in (Repair, Lookup) else "/feedback/" + result["invoice_id"], 303
+            "/ops" if cls in (Claim, Repair, Lookup) else "/feedback/" + result["invoice_id"],
+            303,
         )
+
+    @app.post("/api/v1/jobs/{job_id}/claim")
+    async def claim(request: Request, job_id: int):
+        return await write(request, ClaimBody, job_id=job_id)
 
     @app.post("/api/v1/jobs/{job_id}/repair")
     async def repair(request: Request, job_id: int):

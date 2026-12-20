@@ -23,6 +23,10 @@ class Lookup(Record):
     payment_id: Key
 
 
+class Claim(Record):
+    job_id: Number
+
+
 class Repair(Record):
     job_id: Number
     changed_cause: Literal["DEPENDENCY_RESTORED", "TRANSPORT_RESTORED"]
@@ -61,7 +65,7 @@ class Recording(Record):
     action: Literal["export", "review"]
 
 
-COMMANDS = (Repair, Feedback, Verdict, Recording)
+COMMANDS = (Claim, Repair, Feedback, Verdict, Recording)
 
 
 def eligible(db, actor, now, invoice, category, judge=False):
@@ -124,12 +128,16 @@ def execute(s, actor, cmd, rev, key, cid):
     with s.stores.write() as db:
         now = s._now()
         parent = None
-        if isinstance(cmd, Repair):
+        if isinstance(cmd, (Repair, Claim)):
             j = job_info(db, cmd.job_id)
             if not j:
                 return error("MISSING", cid)
             inv, v, run = j["invoice_id"], j["version"], j["linked_run"]
-            kind, category, parent = "repair", "technical", str(cmd.job_id)
+            kind, category, parent = (
+                "claim" if isinstance(cmd, Claim) else "repair",
+                "technical",
+                str(cmd.job_id),
+            )
         elif isinstance(cmd, Verdict):
             f = db.execute(
                 "select * from support where kind='feedback' and id=?", (cmd.feedback_id,)
@@ -185,7 +193,11 @@ def execute(s, actor, cmd, rev, key, cid):
             id=id_,
         )
         before = after = run
-        if kind == "repair":
+        if kind == "claim":
+            if blocked(j):
+                return error("REJECTED", cid)
+            result.update(state="claimed", owner=actor)
+        elif kind == "repair":
             if (
                 blocked(j)
                 or cmd.evidence.upper() in (j["reason"], "UNCHANGED", cmd.changed_cause)
