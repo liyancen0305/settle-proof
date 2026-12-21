@@ -35,7 +35,7 @@ class RunContext(Subject):
     mode: Literal["offline", "live"] = "offline"
     pilot: str = "demo"
     arm: str = "four-role"
-    role_limit: int = 4
+    role_limit: int = 12
     run_limit: int = 16
     correction_limit: int = 2
     preliminary: int | None = None

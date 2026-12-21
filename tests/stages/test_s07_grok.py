@@ -14,6 +14,7 @@ from test_s05_agents import agent, no_release, scalar, step
 
 from acme.adapters.grok import Config, normalize_usage, parse, payload
 from acme.agents import contracts as c
+from acme.application.agent_evidence import Registry
 from acme.application.bootstrap import Mode, Profile, Settings
 from acme.application.service import compose
 from acme.application.usage import Rates, Usage, settle
@@ -72,17 +73,99 @@ def function(anchor, **changes):
     )
 
 
-def test_payload_disables_parallel_tool_calls(monkeypatch):
+@pytest.fixture
+def request_packet(monkeypatch):
     monkeypatch.setattr("acme.adapters.grok.continuation", lambda db, p: [])
-    p = SimpleNamespace(
+    return SimpleNamespace(
         role="Extraction",
-        untrusted=dict(fields={}, sources={}, reads={}),
+        untrusted=dict(fields={"total": {}, "lines.1.price": {}}, sources={}, reads={}),
         policy=None,
         repair=False,
         tools={"get_invoice_source": {"type": "object", "properties": {}}},
     )
-    body = json.loads(payload(None, p, "fixture-model"))
+
+
+def test_payload_disables_parallel_tool_calls(request_packet):
+    body = json.loads(payload(None, request_packet, "fixture-model"))
     assert body["parallel_tool_calls"] is False
+
+
+def test_extraction_path_schema(request_packet):
+    original = c.ExtractionResult.model_json_schema()
+    body = json.loads(payload(None, request_packet, "fixture-model"))
+    schema = body["text"]["format"]["schema"]
+    path = schema["$defs"]["FieldClaim"]["properties"]["path"]
+    assert path["enum"] == sorted(
+        request_packet.untrusted["fields"].keys() | Registry.MISSING_PATHS
+    )
+    assert c.ExtractionResult.model_json_schema() == original
+
+
+def test_validation_schema_unchanged(request_packet):
+    request_packet.role = "Validation"
+    body = json.loads(payload(None, request_packet, "fixture-model"))
+    assert body["text"]["format"]["schema"] == c.ValidationResult.model_json_schema()
+
+
+def test_extraction_repair_instructions(request_packet):
+    initial = json.loads(payload(None, request_packet, "fixture-model"))["instructions"]
+    request_packet.repair = True
+    repair = json.loads(payload(None, request_packet, "fixture-model"))["instructions"]
+    for rule in (
+        "Field paths must be distinct",
+        "Observed and candidate claims must use packet field paths",
+        "include observed_ref in their evidence list",
+        "packet or the registry-approved missing paths",
+        "missing claim must use an approved path absent from the packet",
+        "normalized and observed_ref set to null and evidence set to []",
+        "Money and quantity paths require integer normalized values",
+    ):
+        assert rule in repair and rule not in initial
+
+
+def test_registry_absent_claim_paths():
+    registry = Registry.__new__(Registry)
+    registry.fields = {"total": {"anchor": 100}}
+    registry.sources = {"anchor": object()}
+    missing = dict(status="missing", normalized=None, observed_ref=None, evidence=[])
+    assert registry.extraction(None, [c.FieldClaim(path="due", **missing)]) is None
+    for path in ("total", "unknown"):
+        with pytest.raises(ValueError):
+            registry.extraction(None, [c.FieldClaim(path=path, **missing)])
+    for status in ("observed", "candidate"):
+        claim = c.FieldClaim(
+            path="due",
+            status=status,
+            normalized="synthetic",
+            observed_ref="anchor",
+            evidence=["anchor"],
+        )
+        with pytest.raises(ValueError):
+            registry.extraction(None, [claim])
+
+
+def test_parse_rejects_function_call_with_valid_result():
+    p = SimpleNamespace(role="Extraction", tools=["get_invoice_source"])
+    data = response(function("synthetic_total"), extraction("synthetic_total")).json()
+    with pytest.raises(ValueError):
+        parse(p, data, FAKE)
+
+
+def test_parse_ignores_commentary_with_function_call():
+    p = SimpleNamespace(role="Extraction", tools=["get_invoice_source"])
+    message = dict(type="message", content=[dict(type="output_text", text="Checking.")])
+    call = function("synthetic_total")
+    for items in ([message, call], [call, message, message]):
+        result, ref = parse(p, response(*items).json(), FAKE)
+        assert isinstance(result, c.ToolRequest)
+        assert result.name == "get_invoice_source" and ref == "provider_read"
+
+
+def test_parse_rejects_commentary_only():
+    p = SimpleNamespace(role="Extraction", tools=["get_invoice_source"])
+    message = dict(type="message", content=[dict(type="output_text", text="Checking.")])
+    with pytest.raises(ValueError):
+        parse(p, response(message).json(), FAKE)
 
 
 def test_parse_rejects_two_function_calls():
@@ -247,7 +330,7 @@ def test_f25_config(tmp_path, missing):
 @pytest.mark.parametrize(
     "case",
     [
-        "mixed",
+        "mixed_echo",
         "forbidden",
         "missing",
         "unknown",
@@ -268,8 +351,8 @@ def test_t15_invalid(tmp_path, case):
         body, _, key = packet(req)
         calls.append(body["instructions"])
         call = function(key)
-        if case == "mixed":
-            return response(call, extraction(key))
+        if case == "mixed_echo":
+            return response(call, extraction(key) | dict(id=FAKE))
         if case == "forbidden":
             return response(function(key, name="approve"))
         if case == "missing":
@@ -515,7 +598,7 @@ def test_recorded_tool(recorded_envelope):
 
 
 @pytest.mark.parametrize(
-    "case", ["echo", "reasoning_echo", "duplicate_text", "mixed", "no_action"]
+    "case", ["echo", "reasoning_echo", "duplicate_text", "mixed_invalid", "no_action"]
 )
 def test_recorded_invalid(recorded_envelope, case):
     p = SimpleNamespace(role="Extraction", tools=["get_invoice_source"])
@@ -526,8 +609,8 @@ def test_recorded_invalid(recorded_envelope, case):
         output[0]["summary"].append(FAKE)
     elif case == "duplicate_text":
         output[1]["content"].append(output[1]["content"][1])
-    elif case == "mixed":
-        output.append(function("synthetic_total"))
+    elif case == "mixed_invalid":
+        output.append(function("synthetic_total", status="incomplete"))
     else:
         output.pop()
     with pytest.raises(ValueError):
