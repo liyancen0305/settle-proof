@@ -7,6 +7,7 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from decimal import Decimal
 
 import httpx
 
@@ -192,23 +193,38 @@ def identifier(value, key):
     return None
 
 
+def normalize_usage(raw):
+    """Translate provider accounting fields without relaxing the internal schema."""
+    if not isinstance(raw, dict):
+        raise ValueError
+    counts = {k: raw[k] for k in usage.Usage.model_fields if k in raw}
+    for metric, source in (
+        ("cached_tokens", "input_tokens_details"),
+        ("reasoning_tokens", "output_tokens_details"),
+    ):
+        details = raw.get(source)
+        if metric not in counts and isinstance(details, dict) and metric in details:
+            counts[metric] = details[metric]
+    ticks = raw.get("cost_in_usd_ticks")
+    if "fee_usd" not in counts and type(ticks) is int:
+        counts["fee_usd"] = format(Decimal(ticks) / 10**10, "f")
+    return counts
+
+
 def parse(p, data, key):
     if (
         data.get("status") != "completed"
         or data.get("error") is not None
         or data.get("incomplete_details") is not None
-        or set(data)
-        - {"status", "id", "model", "output", "usage", "error", "incomplete_details"}
     ):
         raise ValueError
-    if not isinstance(data["output"], list):
+    output = data["output"]
+    if not isinstance(output, list) or key in json.dumps(output):
         raise ValueError
-    (item,) = data["output"]
-    if item.get("status", "completed") != "completed" or key in json.dumps(item):
+    (item,) = (entry for entry in output if entry.get("type") in ("function_call", "message"))
+    if item.get("status", "completed") != "completed":
         raise ValueError
     if item["type"] == "function_call":
-        if set(item) - {"id", "type", "status", "name", "call_id", "arguments"}:
-            raise ValueError
         name = item["name"]
         if name not in p.tools:
             raise c.Denied
@@ -222,19 +238,16 @@ def parse(p, data, key):
         return c.parse(
             p.role, dict(kind="tool", name=name, arguments=args, reason_code=reason)
         ), correlation
+    # A message cannot double as a function call.
     if (
-        item["type"] != "message"
-        or set(item) - {"id", "status", "type", "role", "content"}
+        "arguments" in item
+        or "call_id" in item
         or item.get("role", "assistant") != "assistant"
         or not isinstance(item["content"], list)
     ):
         raise ValueError
-    (part,) = item["content"]
-    if (
-        set(part) != {"type", "text"}
-        or part["type"] != "output_text"
-        or not isinstance(part["text"], str)
-    ):
+    (part,) = (part for part in item["content"] if part.get("type") == "output_text")
+    if not isinstance(part["text"], str):
         raise ValueError
     result = c.parse(p.role, part["text"])
     if isinstance(result, c.ToolRequest) or key in result.model_dump_json():
@@ -321,7 +334,7 @@ class Invocation:
                     raise ValueError
                 data = json.loads(response.content, object_pairs_hook=unique)
                 ref = ref or identifier(data.get("id"), key)
-                counts = usage.Usage.model_validate(data.get("usage", {}))
+                counts = usage.Usage.model_validate(normalize_usage(data.get("usage", {})))
                 if code == 200:
                     if data.get("model", model) != model:
                         status = "Permanent"

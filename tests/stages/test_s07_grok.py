@@ -3,14 +3,17 @@
 import json
 from datetime import date
 from hashlib import sha256
+from types import SimpleNamespace
 
 import httpx
 import pytest
+from pydantic import ValidationError
 from test_s03_intake import CLOCK
 from test_s04_validation import bill, snapshot, submit
 from test_s05_agents import agent, no_release, scalar, step
 
-from acme.adapters.grok import Config
+from acme.adapters.grok import Config, normalize_usage, parse
+from acme.agents import contracts as c
 from acme.application.bootstrap import Mode, Profile, Settings
 from acme.application.service import compose
 from acme.application.usage import Rates, Usage, settle
@@ -420,3 +423,92 @@ def test_f25_repair_after_retry(tmp_path):
     assert [r["cause"] for r in result["usage"]["attempts"]] == ["initial", "retry", "repair"]
     assert not scalar(a, "select count(*) from tool_reservation")
     no_release(a)
+
+
+@pytest.fixture
+def recorded_envelope():
+    """Sanitized Responses shape with synthetic invoice evidence and identifiers."""
+    message = extraction("synthetic_total")
+    message["id"] = "msg_fixture"
+    message["content"][0]["annotations"] = []
+    message["content"].insert(0, {"type": "metadata"})
+    return dict(
+        object="response",
+        created_at=1700000000,
+        completed_at=1700000001,
+        max_output_tokens=4096,
+        status="completed",
+        error=None,
+        incomplete_details=None,
+        output=[dict(type="reasoning", summary=[]), message],
+        usage=dict(
+            input_tokens=1375,
+            input_tokens_details=dict(cached_tokens=128),
+            output_tokens=2923,
+            output_tokens_details=dict(reasoning_tokens=2890),
+            total_tokens=4298,
+            num_sources_used=0,
+            num_server_side_tools_used=0,
+            cost_in_usd_ticks=88918500,
+            context_details=dict(input_tokens=1375, output_tokens=2926),
+        ),
+    )
+
+
+def test_recorded_extraction(tmp_path, recorded_envelope):
+    def handler(request):
+        text = extraction(packet(request)[2])["content"][0]["text"]
+        recorded_envelope["output"][1]["content"][1]["text"] = text
+        return httpx.Response(200, json=recorded_envelope)
+
+    a = live(tmp_path, handler)
+    result = step(a, submit(a)).snapshot
+    (attempt,) = result["usage"]["attempts"]
+    assert result["agent"]["stage"] == "Extraction"
+    assert attempt["status"] == "Success" and attempt["http_status"] == 200
+    assert attempt["input_tokens"] == 1375 and attempt["output_tokens"] == 2923
+    assert attempt["cached_tokens"] == 128 and attempt["reasoning_tokens"] == 2890
+    assert attempt["fee_source"] == "Reported" and attempt["fee_usd"] == "0.00889185"
+
+
+def test_recorded_usage_precedence(recorded_envelope):
+    raw = recorded_envelope["usage"]
+    with pytest.raises(ValidationError):
+        Usage.model_validate(raw)
+    raw.update(cached_tokens=0, reasoning_tokens=0, fee_usd="0")
+    assert normalize_usage(raw) == dict(
+        input_tokens=1375, output_tokens=2923, cached_tokens=0, reasoning_tokens=0, fee_usd="0"
+    )
+    assert normalize_usage(dict(cost_in_usd_ticks=1)) == {"fee_usd": "0.0000000001"}
+    assert normalize_usage(dict(cost_in_usd_ticks=True)) == {}
+
+
+def test_recorded_tool(recorded_envelope):
+    p = SimpleNamespace(role="Extraction", tools=["get_invoice_source"])
+    call = function("synthetic_total", provider_metadata={})
+    recorded_envelope["output"][1] = call
+    result, ref = parse(p, recorded_envelope, FAKE)
+    assert result.name == "get_invoice_source" and ref == "provider_read"
+    call["name"] = "approve"
+    with pytest.raises(c.Denied):
+        parse(p, recorded_envelope, FAKE)
+
+
+@pytest.mark.parametrize(
+    "case", ["echo", "reasoning_echo", "duplicate_text", "mixed", "no_action"]
+)
+def test_recorded_invalid(recorded_envelope, case):
+    p = SimpleNamespace(role="Extraction", tools=["get_invoice_source"])
+    output = recorded_envelope["output"]
+    if case == "echo":
+        output[1]["content"][1]["annotations"].append(FAKE)
+    elif case == "reasoning_echo":
+        output[0]["summary"].append(FAKE)
+    elif case == "duplicate_text":
+        output[1]["content"].append(output[1]["content"][1])
+    elif case == "mixed":
+        output.append(function("synthetic_total"))
+    else:
+        output.pop()
+    with pytest.raises(ValueError):
+        parse(p, recorded_envelope, FAKE)

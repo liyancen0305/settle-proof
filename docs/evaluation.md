@@ -50,6 +50,8 @@ Provider calls and known spend were zero across all 72 rows. Inference rates and
 
 ## Phase Two
 
+In the December 20, 2026 smoke test, `grok-4.20-0309-non-reasoning` completed Extraction in 1,054 ms, while `grok-4.20-0309-reasoning` took 14–20 seconds per call and could reach the adapter’s 20-second client timeout.
+
 Future authorized procedure only. No credentials, provider bounds or verified interoperability are supplied. Keep Live disabled until security and finance approve the synthetic bytes, endpoint, model access, tool schema, decoding options, output limit, total token bound including overhead, prices and finite request and spend limits.
 
 1. Prepare one isolated smoke experiment. Copy the default manifest outside the source tree, set `include_official` false and retain only s1 trial 1. Keep all other settings unchanged. Verify the fixture digest independently. The reader still verifies local originals. Set `manifest` to the copy and compute the normalized fingerprint locally.
