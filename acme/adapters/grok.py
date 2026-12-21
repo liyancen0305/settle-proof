@@ -267,10 +267,19 @@ def parse(p, data, key):
     (item,) = calls
     for message in messages:
         try:
-            message_result(p, message)
+            result = message_result(p, message)
         except ValueError:
             continue
-        raise ValueError("Ambiguous result and function call")
+        if (
+            item.get("name") != "get_invoice_source"
+            or item.get("status", "completed") != "completed"
+        ):
+            raise ValueError("Ambiguous result and function call")
+        if key in result.model_dump_json():
+            raise ValueError
+        # The complete, schema-valid result still faces downstream schema, grounding
+        # and Registry checks. Discard the redundant read of evidence it already uses.
+        return result, None
     if item.get("status", "completed") != "completed":
         raise ValueError
     name = item["name"]
