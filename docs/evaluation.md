@@ -11,16 +11,13 @@ The [sanitized extract](../reports/offline-review.json) retains aggregate counts
 - **Case Provided** covers 19 originals in 15 families. Partial inventory expectations cannot label whole decisions.
 - **Synthetic** covers five trials across three families. s1 repeats a clean $500 bill under Limited unsampled, Assisted and Limited sampled. s2 has a shortage. s3 injects the missing zero.
 - **Assumption** uses demo-policy-v1, clock 2026-01-05, frozen inventory, draws and waiting actors from the [manifest](../data/evaluation/manifest.json). A uses one phased agent, B specialized roles, C adds independent review. All use offline-v1 with version-one role prompts.
-- **Measured** counts below cover local workflow executions. Live is NOT_RUN because no provider experiment was authorized. Live zeros describe run coverage only. Error rates and fees there are unknown.
+- **Measured** counts in the following two tables cover Offline workflow executions.
 
 | Mode | Arm | Status | Eligible | Attempted | Completed | Failed | Missing | Unscored | Paired |
 |---|---|---|---|---|---|---|---|---|---|
 | Offline | A | COMPLETE | 24 | 24 | 24 | 0 | 0 | 20 | 3 |
 | Offline | B | COMPLETE | 24 | 24 | 24 | 0 | 0 | 20 | 3 |
 | Offline | C | COMPLETE | 24 | 24 | 24 | 0 | 0 | 20 | 3 |
-| Live | A | NOT_RUN | 24 | 0 | 0 | 0 | 24 | 24 | 0 |
-| Live | B | NOT_RUN | 24 | 0 | 0 | 0 | 24 | 24 | 0 |
-| Live | C | NOT_RUN | 24 | 0 | 0 | 0 | 24 | 24 | 0 |
 
 Each Offline arm has 21 unpaired trials. Exclude s3 from ordinary scoring. Of 23 remaining, 15 stopped before proposal (14 originals and s2) and five original proposals lack decision labels. System coverage is 4/23 including the verified s2 hold. Recommendation coverage is 3/23. AB, BC and ABC each pair exactly s1 trials 1–3 on identical inputs, version, trial, policy, clock, script and draw. Three observations of one family cannot establish generalization.
 
@@ -46,13 +43,51 @@ False approvals and rule rescues are N/A with zero applicable denominators. Fals
 
 Within C, right→right was 3, wrong→right 0, right→wrong 0 and wrong→wrong 0. Regression was 0/3, recovery N/A, incomplete 0/8 and net change zero percentage points. Separately s3 recovered 1/1 before policy, repairing Critical decision, High amount and Low evidence errors on one $15,000 exposure. It waited for AP. Held face value is never savings.
 
-Provider calls and known spend were zero across all 72 rows. Inference rates and cost per net correction are N/A. **Estimated** labor would use approved active minutes × dated loaded hourly rate / 60. Labor and infrastructure allocation are missing, so cost per verified closure is unknown. Historical Replay adds no trials or fees.
+All 72 Offline rows used scripted responses. Inference rates and cost per net correction are N/A. **Estimated** labor would use approved active minutes × dated loaded hourly rate / 60. Labor and infrastructure allocation are missing, so cost per verified closure is unknown. Historical Replay adds no trials or fees.
+
+## Live evaluation (2026-12-21)
+
+Four authorized runs used `grok-4.20-0309-non-reasoning`. Each run compared A (single agent), B (multi-agent) and C (multi-agent with Critique). Each arm attempted 23 of 24 eligible documents per run. The design excluded one injected probe. Every provider call was in Extraction. No trial reached a provider call in a later role.
+
+**Live decision accuracy is N/A.** Each arm produced zero scored approval proposals in every run, leaving a denominator of zero. The workflow produced and checked live extraction outputs. A trial completion does not imply a scored proposal.
+
+| Run | Invalid responses / provider calls | Completions A / B / C | Scored proposals per arm |
+|---|---:|---:|---:|
+| 1 | 138/177 (78%) | 2 / 2 / 1 | 0/23 |
+| 2 | 109/240 (45%) | 4 / 5 / 5 | 0/23 |
+| 3 | 70/362 (19.3%) | 13 / 7 / 13 | 0/23 |
+| 4 | 32/358 (8.9%) | 15 / 15 / 13 | 0/23 |
+
+- **Run 1** used the original request. Grok returned 7–18 parallel tool calls per response while the adapter accepted one.
+- **Run 2** disabled parallel tool calls in the request. There were 14 timeouts.
+- **Run 3** restored structured message results, restricted extraction claim paths in the schema, added concrete repair rules and raised the per-role tool budget. There were no timeouts.
+- **Run 4** accepted a complete valid result accompanied by one redundant evidence read. All four timeouts occurred on one document.
+
+The run 4 diagnostic sample contained no response combining a result with a redundant read. Unit tests verified that handling, but the sample did not exercise it on the wire. The drop in Invalid responses is consistent with the change and cannot be attributed to it alone.
+
+### Run 4 outcomes
+
+| Trial ending | Attempts |
+|---|---:|
+| `SOURCE_CONFLICT` hold | 30 |
+| `INVALID_RESPONSE` | 23 |
+| `TOOL_LIMIT` hold | 10 |
+| `PROMPT_INJECTION` hold | 3 |
+| `TOOL_DENIED` | 2 |
+| `MODEL_FAILURE` | 1 |
+| **Total** | **69** |
+
+`SOURCE_CONFLICT` is a designed hold. When successive extractions of the same document disagree, the workflow holds the invoice to prevent payment on conflicting evidence.
+
+Extraction grounding was 72/140 (51%) for A, 106/174 (61%) for B and 83/146 (57%) for C. These checks measure extraction grounding. All trials ended before a scored proposal.
+
+The separate Offline test gate on revision `261ae46` collected 507 tests. Of these, 505 passed and two had environmental failures (the network guard and a browser timing test under load).
 
 ## Phase Two
 
 In the December 20, 2026 smoke test, `grok-4.20-0309-non-reasoning` completed Extraction in 1,054 ms, while `grok-4.20-0309-reasoning` took 14–20 seconds per call and could reach the adapter’s 20-second client timeout.
 
-Future authorized procedure only. No credentials, provider bounds or verified interoperability are supplied. Keep Live disabled until security and finance approve the synthetic bytes, endpoint, model access, tool schema, decoding options, output limit, total token bound including overhead, prices and finite request and spend limits.
+For future authorized runs, start with a bounded smoke test. Supply credentials and verified provider bounds separately. Keep Live disabled until security and finance approve the synthetic bytes, endpoint, model access, tool schema, decoding options, output limit, total token bound including overhead, prices and finite request and spend limits.
 
 1. Prepare one isolated smoke experiment. Copy the default manifest outside the source tree, set `include_official` false and retain only s1 trial 1. Keep all other settings unchanged. Verify the fixture digest independently. The reader still verifies local originals. Set `manifest` to the copy and compute the normalized fingerprint locally.
 
@@ -76,22 +111,24 @@ Future authorized procedure only. No credentials, provider bounds or verified in
 5. Only after separate approval fund equivalent frozen A/B/C trials with the same model, limits, scripts and scoring. Authorization covers one digest per experiment. Disclose unauthorized inputs, injections, missing arms, failures and budget truncation. Preserve all spend including failed calls. Keep provider-reported fees separate from dated token-price estimates. Unknown fees leave total and unit cost unknown. Recheck regressions on independently labeled held-out families, replacing tuned families. Retain critical examples and report variation and paired coverage before drawing conclusions.
 6. Stop the process, remove all Live and experiment variables and credentials from its environment and restart Offline in a separate workspace. Never substitute Offline output in a Live cell.
 
+## Archived report cross-check (2026-12-20)
+
+The [December 20 Offline extract](../reports/offline-review.json) also contains three placeholder rows for the mode excluded from that generation. Their status applies only to that archive. The [December 21 live runs](#live-evaluation-2026-12-21) attempted 23 documents per arm in each of four runs.
+
+| Mode | Arm | Archived status | Eligible | Attempted | Completed | Failed | Missing | Unscored | Paired |
+|---|---|---|---|---|---|---|---|---|---|
+| Live | A | NOT_RUN | 24 | 0 | 0 | 0 | 24 | 24 | 0 |
+| Live | B | NOT_RUN | 24 | 0 | 0 | 0 | 24 | 24 | 0 |
+| Live | C | NOT_RUN | 24 | 0 | 0 | 0 | 24 | 24 | 0 |
+
 ## Release cross-check
 
 The [final review](final-review.md) traces the Limited trial and the held shortage. The original timing sample above remains tied to its generation. The scorer now excludes explicitly unverified truth and malformed action and tier combinations from matched decisions. These remain visible in attempt and exclusion counts. See [S25 regression tests](../tests/stages/test_s25_final_review.py).
 
 ## Review boundaries
 
-Critique runs on every invoice in the operational workflow. The Independent AI Reviewer checks approval and rejection recommendations, including eligible L1 and corrected proposals. A pre-decision hold can stop processing before a proposal exists. Failed or incomplete review cannot authorize payment. Sampling adds independent AP review after the AI check. The comparison arms below isolate the effect of review in evaluation only.
+Critique runs on every invoice in the operational workflow. The Independent AI Reviewer checks approval and rejection recommendations, including eligible L1 and corrected proposals. A pre-decision hold can stop processing before a proposal exists. Failed or incomplete review cannot authorize payment. Sampling adds independent AP review after the AI check. The live comparison arms above isolate the effect of review in evaluation only.
 
 [Official receipts](gallery/index.md#official) record nine specified checks passed and ten observations without expected outcomes. The two additional [synthetic milestones](gallery/index.md#extended) track one corrected invoice. Neither group measures model accuracy.
 
-### Live comparison template
-
-| Arm | Status | Decision accuracy before policy | False approval rate | Mean inference cost per invoice | P95 latency |
-|---|---|---|---|---|---|
-| A · Single Agent | NOT_RUN | — | — | — | — |
-| B · Multi-Agent without Critique | NOT_RUN | — | — | — | — |
-| C · Multi-Agent with Critique | NOT_RUN | — | — | — | — |
-
-No comparable Live trials are available. Replayed records are historical. A policy stop can prevent a debit even when a recommendation was wrong. Keep pre-policy decisions separate from enforced outcomes.
+Replayed records are historical. A policy stop can prevent a debit even when a recommendation was wrong. Keep pre-policy decisions separate from enforced outcomes.
