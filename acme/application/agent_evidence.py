@@ -42,6 +42,18 @@ def normalize(group, key):
 
 
 class Registry:
+    MISSING_PATHS = frozenset(
+        {
+            "due",
+            "issue",
+            "number",
+            "total",
+            "currency",
+            "supplier",
+            "supplier_id",
+        }
+    )
+
     def __init__(self, db, ctx, number, *, admit=False):
         self.ctx = ctx
         self.number = number
@@ -267,15 +279,7 @@ class Registry:
         conflict = False
         for f in fields:
             if f.status == "missing":
-                if f.path in self.fields or f.path not in {
-                    "due",
-                    "issue",
-                    "number",
-                    "total",
-                    "currency",
-                    "supplier",
-                    "supplier_id",
-                }:
+                if f.path in self.fields or f.path not in self.MISSING_PATHS:
                     raise ValueError
                 continue
             anchors = self.fields.get(f.path, {})
