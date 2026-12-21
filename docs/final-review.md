@@ -24,7 +24,7 @@ demo=$(mktemp -d)
 
 ## Independent arithmetic
 
-Offline generation `0f99ff88b8884e0eb0fa7d392f062cc5` used the [frozen inputs](../data/evaluation/manifest.json) and [answer key](../data/evaluation/labels.json). Reopening with the revised scorer retained 24 attempts per arm, three common trials and Live NOT_RUN throughout.
+Offline generation `0f99ff88b8884e0eb0fa7d392f062cc5` used the [frozen inputs](../data/evaluation/manifest.json) and [answer key](../data/evaluation/labels.json). Reopening with the revised scorer retained 24 attempts per arm, three common trials and Live NOT_RUN for that Offline generation only.
 
 - Trial s1/1 uses USD 50,000 cents, no expected finding, Limited, draw 800 above the 500 basis point threshold. Each final recommendation was approval at L1, adding one correct recommendation per arm. A and B omitted critique and stopped. Only C settled, once. On Assisted and the sampled draw 100, C waited for AP. Each arm scored 3/3 recommendations across one family.
 - From 24 subtract the injected s3, 15 pre-proposal stops and five unlabeled proposals. That leaves three ordinary pairs. s2 remains in system scoring as a correct hold in each arm, despite empty scored findings against STOCK_SHORT. Validation was 3/4 and actual system matches were 1/4, 1/4 and 4/4. Review net change was (0 repairs − 0 regressions) / 3, or zero points. The injected repair stays separate.
@@ -35,7 +35,7 @@ Offline generation `0f99ff88b8884e0eb0fa7d392f062cc5` used the [frozen inputs](.
 
 Reviewed the bootstrap through S24 history, schema migrations, official and synthetic inputs, reports, release tools, role checks, uploads, tool evidence, worker leases, approval basis, payment lock, journal recovery, exports and historical views. A pattern scan across 480 distinct tracked blobs found no apparent credentials or local user paths. The email-like hit in the intake tests is an invalid-domain rejection fixture. Pattern checks cannot prove absence of sensitive content. Keep the checkout private to trusted demo users. The synthetic actor switcher provides no production authentication.
 
-See [S25 observations](progress/S25.md) for counts and browser limitations. Host acceptance requires the cumulative gate and all eleven [clean rehearsal](verification.md#release-rehearsal) checks, including renderings at both widths. No Live measurement, real payment, production deployment or publication is claimed.
+See [S25 observations](progress/S25.md) for counts and browser limitations. Host acceptance requires the cumulative gate and all eleven [clean rehearsal](verification.md#release-rehearsal) checks, including renderings at both widths. The [four live Grok runs on 2026-12-21](evaluation.md#live-evaluation-2026-12-21) measured extraction grounding. Each arm had zero scored approval proposals in 23 attempts per run, so live decision accuracy is N/A. No real payment, production deployment or publication is claimed.
 
 ## Phone rehearsal repair
 
