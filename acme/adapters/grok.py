@@ -222,38 +222,22 @@ def parse(p, data, key):
     output = data["output"]
     if not isinstance(output, list) or key in json.dumps(output):
         raise ValueError
-    (item,) = (entry for entry in output if entry.get("type") in ("function_call", "message"))
+    (item,) = (entry for entry in output if entry.get("type") == "function_call")
     if item.get("status", "completed") != "completed":
         raise ValueError
-    if item["type"] == "function_call":
-        name = item["name"]
-        if name not in p.tools:
-            raise c.Denied
-        correlation = identifier(item["call_id"], key)
-        if not correlation or not isinstance(item["arguments"], str):
-            raise ValueError
-        args = json.loads(item["arguments"], object_pairs_hook=unique)
-        reason = args.pop("reason_code")
-        if reason not in REASONS[name] or key in json.dumps(args):
-            raise ValueError
-        return c.parse(
-            p.role, dict(kind="tool", name=name, arguments=args, reason_code=reason)
-        ), correlation
-    # A message cannot double as a function call.
-    if (
-        "arguments" in item
-        or "call_id" in item
-        or item.get("role", "assistant") != "assistant"
-        or not isinstance(item["content"], list)
-    ):
+    name = item["name"]
+    if name not in p.tools:
+        raise c.Denied
+    correlation = identifier(item["call_id"], key)
+    if not correlation or not isinstance(item["arguments"], str):
         raise ValueError
-    (part,) = (part for part in item["content"] if part.get("type") == "output_text")
-    if not isinstance(part["text"], str):
+    args = json.loads(item["arguments"], object_pairs_hook=unique)
+    reason = args.pop("reason_code")
+    if reason not in REASONS[name] or key in json.dumps(args):
         raise ValueError
-    result = c.parse(p.role, part["text"])
-    if isinstance(result, c.ToolRequest) or key in result.model_dump_json():
-        raise ValueError
-    return result, None
+    return c.parse(
+        p.role, dict(kind="tool", name=name, arguments=args, reason_code=reason)
+    ), correlation
 
 
 class Grok:

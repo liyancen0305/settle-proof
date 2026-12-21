@@ -85,6 +85,23 @@ def test_payload_disables_parallel_tool_calls(monkeypatch):
     assert body["parallel_tool_calls"] is False
 
 
+def test_parse_ignores_commentary_with_function_call():
+    p = SimpleNamespace(role="Extraction", tools=["get_invoice_source"])
+    message = dict(type="message", content=[dict(type="output_text", text="Checking.")])
+    call = function("synthetic_total")
+    for items in ([message, call], [call, message, message]):
+        result, ref = parse(p, response(*items).json(), FAKE)
+        assert isinstance(result, c.ToolRequest)
+        assert result.name == "get_invoice_source" and ref == "provider_read"
+
+
+def test_parse_rejects_commentary_only():
+    p = SimpleNamespace(role="Extraction", tools=["get_invoice_source"])
+    message = dict(type="message", content=[dict(type="output_text", text="Checking.")])
+    with pytest.raises(ValueError):
+        parse(p, response(message).json(), FAKE)
+
+
 def test_parse_rejects_two_function_calls():
     p = SimpleNamespace(tools={"get_invoice_source": {}})
     data = response(function("source_a"), function("source_b", call_id="read_b")).json()
@@ -247,7 +264,7 @@ def test_f25_config(tmp_path, missing):
 @pytest.mark.parametrize(
     "case",
     [
-        "mixed",
+        "mixed_echo",
         "forbidden",
         "missing",
         "unknown",
@@ -268,8 +285,8 @@ def test_t15_invalid(tmp_path, case):
         body, _, key = packet(req)
         calls.append(body["instructions"])
         call = function(key)
-        if case == "mixed":
-            return response(call, extraction(key))
+        if case == "mixed_echo":
+            return response(call, extraction(key) | dict(id=FAKE))
         if case == "forbidden":
             return response(function(key, name="approve"))
         if case == "missing":
@@ -515,7 +532,7 @@ def test_recorded_tool(recorded_envelope):
 
 
 @pytest.mark.parametrize(
-    "case", ["echo", "reasoning_echo", "duplicate_text", "mixed", "no_action"]
+    "case", ["echo", "reasoning_echo", "duplicate_text", "mixed_invalid", "no_action"]
 )
 def test_recorded_invalid(recorded_envelope, case):
     p = SimpleNamespace(role="Extraction", tools=["get_invoice_source"])
@@ -526,8 +543,8 @@ def test_recorded_invalid(recorded_envelope, case):
         output[0]["summary"].append(FAKE)
     elif case == "duplicate_text":
         output[1]["content"].append(output[1]["content"][1])
-    elif case == "mixed":
-        output.append(function("synthetic_total"))
+    elif case == "mixed_invalid":
+        output.append(function("synthetic_total", status="incomplete"))
     else:
         output.pop()
     with pytest.raises(ValueError):

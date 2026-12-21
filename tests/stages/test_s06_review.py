@@ -235,11 +235,11 @@ def test_t04_incomplete(tmp_path, mode):
             ),
         )
     if mode == "limit":
-        a.model = ScriptedModel(normal, normal, normal, *[source] * 4)
-        assert run(a, i, end=7)[-1]["tool"]["status"] == "CACHED"
+        a.model = ScriptedModel(normal, normal, normal, *[source] * 12)
+        assert run(a, i, end=15)[-1]["tool"]["status"] == "CACHED"
         a = service(tmp_path)
         a.model = ScriptedModel(source)
-    last = run(a, i, 8 if mode == "limit" else 1)[-1]
+    last = run(a, i, 16 if mode == "limit" else 1)[-1]
     assert (
         last["reason"]
         == dict(

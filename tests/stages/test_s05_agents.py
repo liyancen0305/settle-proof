@@ -382,14 +382,14 @@ def test_t15_unsupported_confirmation(tmp_path):
 
 
 def test_f22_allowance(tmp_path):
-    a = app_at(tmp_path, *([source] * 4))
+    a = app_at(tmp_path, *([source] * 12))
     i = submit(a)
-    for n in range(1, 5):
+    for n in range(1, 13):
         r = agent(a, i, n)
         assert r["used"] == n and r["tool"]["result"]["amount_minor"] == 2900
     a = app_at(tmp_path, source)
-    assert agent(a, i, 5)["reason"] == "TOOL_LIMIT"
-    assert scalar(a, "select count(*) from tool_call") == 4
+    assert agent(a, i, 13)["reason"] == "TOOL_LIMIT"
+    assert scalar(a, "select count(*) from tool_call") == 12
     assert scalar(a, "select min(remaining) from tool_reservation") == 0
     no_release(a)
 
