@@ -58,7 +58,7 @@ If an invoice is held before a recommendation exists, there is nothing to review
 
 Of 19 provided files, 9 had specified expected outcomes and passed their checks. The remaining 10 were observed without specified expected outcomes.
 
-The [offline comparison](docs/evaluation.md) tests orchestration and controls with scripted responses. Live model quality and savings remain unmeasured.
+The [offline comparison](docs/evaluation.md) tests orchestration and controls with scripted responses. Four [live Grok runs on 2026-12-21](docs/evaluation.md#live-evaluation-2026-12-21) produced extraction outputs that the workflow checked, but no trial produced a scored approval proposal, so live decision accuracy is N/A and savings remain unmeasured.
 
 ## Documentation
 
