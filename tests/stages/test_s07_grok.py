@@ -12,7 +12,7 @@ from test_s03_intake import CLOCK
 from test_s04_validation import bill, snapshot, submit
 from test_s05_agents import agent, no_release, scalar, step
 
-from acme.adapters.grok import Config, normalize_usage, parse
+from acme.adapters.grok import Config, normalize_usage, parse, payload
 from acme.agents import contracts as c
 from acme.application.bootstrap import Mode, Profile, Settings
 from acme.application.service import compose
@@ -70,6 +70,26 @@ def function(anchor, **changes):
         )
         | changes
     )
+
+
+def test_payload_disables_parallel_tool_calls(monkeypatch):
+    monkeypatch.setattr("acme.adapters.grok.continuation", lambda db, p: [])
+    p = SimpleNamespace(
+        role="Extraction",
+        untrusted=dict(fields={}, sources={}, reads={}),
+        policy=None,
+        repair=False,
+        tools={"get_invoice_source": {"type": "object", "properties": {}}},
+    )
+    body = json.loads(payload(None, p, "fixture-model"))
+    assert body["parallel_tool_calls"] is False
+
+
+def test_parse_rejects_two_function_calls():
+    p = SimpleNamespace(tools={"get_invoice_source": {}})
+    data = response(function("source_a"), function("source_b", call_id="read_b")).json()
+    with pytest.raises(ValueError):
+        parse(p, data, FAKE)
 
 
 def packet(request):

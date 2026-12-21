@@ -170,6 +170,7 @@ def payload(db, p, model):
         + (" Repair the invalid response using the schema." if p.repair else ""),
         input=[dict(role="user", content=content), *continuation(db, p)],
         tools=definitions(p),
+        parallel_tool_calls=False,
         text=dict(
             format=dict(
                 type="json_schema", name=p.role, schema=c.RESULTS[p.role].model_json_schema()
