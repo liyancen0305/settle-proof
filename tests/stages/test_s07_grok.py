@@ -144,9 +144,37 @@ def test_registry_absent_claim_paths():
             registry.extraction(None, [claim])
 
 
-def test_parse_rejects_function_call_with_valid_result():
+def test_parse_prefers_valid_result_over_source_read():
     p = SimpleNamespace(role="Extraction", tools=["get_invoice_source"])
-    data = response(function("synthetic_total"), extraction("synthetic_total")).json()
+    message = extraction("synthetic_total")
+    for options in ({}, {"status": "completed"}):
+        data = response(function("synthetic_total", **options), message).json()
+        result, ref = parse(p, data, FAKE)
+        assert isinstance(result, c.ExtractionResult)
+        assert result.fields[0].observed_ref == "synthetic_total"
+        assert ref is None
+
+
+def test_parse_rejects_valid_result_with_other_tool():
+    p = SimpleNamespace(role="Extraction", tools=["check_duplicate"])
+    call = function(
+        "synthetic_total",
+        name="check_duplicate",
+        arguments=json.dumps(dict(reason_code="verify_duplicate")),
+    )
+    with pytest.raises(ValueError, match="Ambiguous result and function call"):
+        parse(p, response(call, extraction("synthetic_total")).json(), FAKE)
+
+
+def test_parse_rejects_key_in_result_with_source_read():
+    p = SimpleNamespace(role="Extraction", tools=["get_invoice_source"])
+    message = extraction(FAKE)
+    part = message["content"][0]
+    # Escape the first character so only the decoded result exposes the key.
+    part["text"] = part["text"].replace(FAKE, r"\u0073" + FAKE[1:])
+    data = response(function("synthetic_total"), message).json()
+    assert FAKE not in json.dumps(data["output"])
+    assert FAKE in c.parse(p.role, part["text"]).model_dump_json()
     with pytest.raises(ValueError):
         parse(p, data, FAKE)
 
