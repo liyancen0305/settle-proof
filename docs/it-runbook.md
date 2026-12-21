@@ -1,6 +1,6 @@
 # IT runbook
 
-Use a trusted local host, synthetic roles and simulated payments only. Complete [Offline setup](../README.md#offline-setup) and activate the environment from the repository root. Keep each drill private. Never share workspace files or raw logs.
+Use a trusted local host, synthetic roles and simulated payments only. Complete [Offline setup](verification.md#offline-setup) and activate the environment from the repository root. Keep each drill private. Never share workspace files or raw logs.
 
 ## Reviewer profiles
 
@@ -21,7 +21,7 @@ python main.py --workspace "$demo" --serve --mode offline --port 8311
 
 For a restart, reuse the original directory and run only the serve line. Startup can continue eligible work. Stop with Ctrl+C and wait for exit. Sessions expire on restart.
 
-Open [loopback](http://127.0.0.1:8311/), choose **Demo user** → **it** → **Switch user**. In **IT Home**, refresh to compare worker heartbeat age, ready count, oldest eligible age, last successful review and unknown payments. A new hold can have no completed review. A stalled heartbeat with growing backlog warrants pause and investigation. Record the incident and last healthy checkpoint privately. Investigate unknown payments first.
+Open the printed loopback URL, choose **Demo user** → **it** → **Switch user**. In **IT Home**, refresh to compare worker heartbeat age, ready count, oldest eligible age, last successful review and unknown payments. A new hold can have no completed review. A stalled heartbeat with growing backlog warrants pause and investigation. Record the incident and last healthy checkpoint privately. Investigate unknown payments first.
 
 ## Budget and takeover
 
@@ -72,4 +72,4 @@ As **it**, open **Settings → Emergency controls**, enter the incident reason a
 
 ## Upgrade checks
 
-Before accepting the local release, run the [complete gate and clean rehearsal](../README.md#release-rehearsal). Each store applies its pending schema versions together. On startup failure preserve all stores and originals, keep dispatch stopped and check the last backup and migration evidence. Never edit version markers to force a reopen. See the [release review](final-review.md) for the failed-upgrade test.
+Before accepting the local release, run the [complete gate and clean rehearsal](verification.md#release-rehearsal). Each store applies its pending schema versions together. On startup failure preserve all stores and originals, keep dispatch stopped and check the last backup and migration evidence. Never edit version markers to force a reopen. See the [release review](final-review.md) for the failed-upgrade test.

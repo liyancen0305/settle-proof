@@ -4,7 +4,7 @@ The S25 working candidate builds on d1cfdc608e5c3dba7460bf809334c5ce6798ac2f. So
 
 ## Reproduce from the prepared checkout
 
-Use [Offline setup](../README.md#offline-setup) first. The first two commands share a new demo workspace. Stop the local server before verification.
+Use [Offline setup](verification.md#offline-setup) first. The first two commands share a new demo workspace. Stop the local server before verification.
 
 ```sh
 demo=$(mktemp -d)
@@ -35,7 +35,7 @@ Offline generation `0f99ff88b8884e0eb0fa7d392f062cc5` used the [frozen inputs](.
 
 Reviewed the bootstrap through S24 history, schema migrations, official and synthetic inputs, reports, release tools, role checks, uploads, tool evidence, worker leases, approval basis, payment lock, journal recovery, exports and historical views. A pattern scan across 480 distinct tracked blobs found no apparent credentials or local user paths. The email-like hit in the intake tests is an invalid-domain rejection fixture. Pattern checks cannot prove absence of sensitive content. Keep the checkout private to trusted demo users. The synthetic actor switcher provides no production authentication.
 
-See [S25 observations](progress/S25.md) for counts and browser limitations. Host acceptance requires the cumulative gate and all eleven [clean rehearsal](../README.md#release-rehearsal) checks, including renderings at both widths. No Live measurement, real payment, production deployment or publication is claimed.
+See [S25 observations](progress/S25.md) for counts and browser limitations. Host acceptance requires the cumulative gate and all eleven [clean rehearsal](verification.md#release-rehearsal) checks, including renderings at both widths. No Live measurement, real payment, production deployment or publication is claimed.
 
 ## Phone rehearsal repair
 

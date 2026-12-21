@@ -212,7 +212,8 @@ def test_f77_gallery(tmp_path):
     first = snapshot()
     assert first == snapshot() and readme.read_text().startswith("# Keep me")
     for base in (root, PROJECT):
-        for doc in (base / "README.md", base / "docs/gallery/index.md"):
+        guide = "README.md" if base == root else "docs/verification.md"
+        for doc in (base / guide, base / "docs/gallery/index.md"):
             links = re.findall(r"\]\(([^)]+-offline-[^)]+\.md)\)", doc.read_text())
             assert len(links) == 21
             for link in links:

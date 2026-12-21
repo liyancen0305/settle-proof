@@ -22,11 +22,11 @@ def safe(text):
 
 
 def gallery(root):
-    doc = (root / "README.md").read_text()
+    doc = (root / "docs/verification.md").read_text()
     folder = root / "docs/gallery"
     table = (folder / "index.md").read_text().split("## Official", 1)[1]
     assert (
-        table.replace("](", "](docs/gallery/")
+        table.replace("](", "](gallery/")
         == doc.split("## Official", 1)[1].split("<!-- End Acme gallery -->")[0]
     ), "receipt reference"
     links = re.findall(r"\| \[([^]]+)\]\(([^)]+)\)", table)
@@ -42,7 +42,7 @@ def gallery(root):
         assert f"Run `{run}`" in page and f"Event {event}\n" in page
         assert "0 provider calls" in page
         if n == 20:
-            assert "[missing-zero]: docs/gallery/" + path in doc
+            assert "[missing-zero]: gallery/" + path in doc
             assert all(
                 x in page
                 for x in (
@@ -67,12 +67,10 @@ def test_f77_identities():
 @pytest.mark.parametrize("attack", ["reference", "url"], ids=["wrong-receipt", "private-url"])
 def test_f77_corruption(tmp_path, attack):
     shutil.copytree(PROJECT / "docs/gallery", tmp_path / "docs/gallery")
-    doc = tmp_path / "README.md"
-    shutil.copyfile(PROJECT / "README.md", doc)
+    doc = tmp_path / "docs/verification.md"
+    shutil.copyfile(PROJECT / "docs/verification.md", doc)
     if attack == "reference":
-        doc.write_text(
-            doc.read_text().replace("](docs/gallery/case-01-", "](docs/gallery/case-02-", 1)
-        )
+        doc.write_text(doc.read_text().replace("](gallery/case-01-", "](gallery/case-02-", 1))
         reason = "receipt reference"
     else:
         page = next((tmp_path / "docs/gallery").glob("case-01*"))
@@ -85,6 +83,8 @@ def test_f77_corruption(tmp_path, attack):
 def test_f78_reading_path():
     for name in (
         "README.md",
+        "docs/verification.md",
+        "docs/evaluation-criteria.md",
         "docs/client-brief.md",
         "docs/evaluation.md",
         "docs/video-plan.md",
@@ -92,7 +92,28 @@ def test_f78_reading_path():
     ):
         file = PROJECT / name
         body = file.read_text()
-        safe(body)
+        if name == "README.md":
+            assert re.findall(r"^#{1,2} (.+)$", body, re.M) == [
+                "SettleProof",
+                "Quick Start",
+                "How It Works",
+                "Key Design Decisions",
+                "Evaluation & Results",
+                "Documentation",
+                "Why I Built It This Way",
+            ]
+            for target in (
+                "docs/gallery/index.md#extended",
+                "docs/evaluation-criteria.md",
+                "docs/assets/settleproof-workflow.svg",
+                "docs/verification.md#offline-setup",
+            ):
+                assert f"]({target})" in body
+            command = "git clone https://github.com/liyancen0305/settle-proof.git\ncd settle-proof\n./start.sh"
+            assert body.count(command) == 1
+            safe(body.replace(command, ""))
+        else:
+            safe(body)
         for link in re.findall(r"\]\(([^)]+)\)", body):
             if "://" in link:
                 continue

@@ -1,0 +1,25 @@
+name: Public offline checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  controls-and-docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.lock
+      - run: python -m pip check
+      - name: Check policy boundaries, network guard and public evidence
+        run: |
+          python -m pytest -q --disable-socket --timeout=60 \
+            tests/stages/test_s01_bootstrap.py::test_t01_floor \
+            tests/stages/test_s01_bootstrap.py::test_t01_network_guard \
+            tests/stages/test_s23_handoff.py::test_f77_identities \
+            tests/stages/test_s23_handoff.py::test_f77_corruption \
+            tests/stages/test_s23_handoff.py::test_f78_reading_path

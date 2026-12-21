@@ -4,7 +4,7 @@
 
 ## Evidence and coverage
 
-Follow the [Offline commands](../README.md#frozen-offline-comparison) in a new private directory. Under `reports/evaluation/`, `read_demo` verifies the index digests for `offline/summary.json`, `offline/cases.jsonl` and `offline/report.md`, checks identities and recomputes cells, pairs and review counts. Preserve the generation archive. Expect new run IDs and timings.
+Follow the [Offline commands](verification.md#frozen-offline-comparison) in a new private directory. Under `reports/evaluation/`, `read_demo` verifies the index digests for `offline/summary.json`, `offline/cases.jsonl` and `offline/report.md`, checks identities and recomputes cells, pairs and review counts. Preserve the generation archive. Expect new run IDs and timings.
 
 The [sanitized extract](../reports/offline-review.json) retains aggregate counts and the original file digests. Each workflow_assertions pair lists numerator then denominator. Tested code was `4dddb164dae61e0d9bbf6a1def5f48143ef51075` on 2026-12-20. Input source revision is null. Generation `2836158f1d8349ff8d63902be122d5b8` used frozen fingerprint `2a0655dd28871e27f4965c65a13a89e843f9a08b29e79d5c2f23e33a0a6dbaa0`.
 
@@ -77,3 +77,19 @@ Future authorized procedure only. No credentials, provider bounds or verified in
 ## Release cross-check
 
 The [final review](final-review.md) traces the Limited trial and the held shortage. The original timing sample above remains tied to its generation. The scorer now excludes explicitly unverified truth and malformed action and tier combinations from matched decisions. These remain visible in attempt and exclusion counts. See [S25 regression tests](../tests/stages/test_s25_final_review.py).
+
+## Review boundaries
+
+The operational workflow requires an Independent AI Reviewer for each approval or rejection recommendation, including eligible L1 and corrected proposals. A pre-decision hold can stop processing before a proposal exists. Failed or incomplete review cannot authorize payment. Sampling adds independent AP review after the AI check. The comparison arms below isolate the effect of review in evaluation only.
+
+[Official receipts](gallery/index.md#official) record nine specified checks passed and ten observations without expected outcomes. The two additional [synthetic milestones](gallery/index.md#extended) track one corrected invoice. Neither group measures model accuracy.
+
+### Live comparison template
+
+| Arm | Status | Decision accuracy before policy | False approval rate | Mean inference cost per invoice | P95 latency |
+|---|---|---|---|---|---|
+| A · Single Agent | NOT_RUN | — | — | — | — |
+| B · Multi-Agent without Critique | NOT_RUN | — | — | — | — |
+| C · Multi-Agent with Critique | NOT_RUN | — | — | — | — |
+
+No comparable Live trials are available. Replayed records are historical. A policy stop can prevent a debit even when a recommendation was wrong. Keep pre-policy decisions separate from enforced outcomes.

@@ -92,10 +92,8 @@ def test_release_corruption(tmp_path, fault):
         )
         return
     if fault == "link":
-        file = root / "README.md"
-        file.write_text(
-            file.read_text().replace("](docs/gallery/case-01-", "](docs/gallery/case-03-", 1)
-        )
+        file = root / "docs/verification.md"
+        file.write_text(file.read_text().replace("](gallery/case-01-", "](gallery/case-03-", 1))
     else:
         file = root / "docs/acceptance.md"
         body = file.read_text()
