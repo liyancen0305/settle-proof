@@ -29,7 +29,7 @@ The three workspaces are separate under `.acme-local/review-<profile>`. Their de
 
 **Synthetic fault, Offline.** The draft suggested AP review. The verified amount required AP and VP. Compare the scheduled receipt with the settled one in the [Extended table](#extended).
 
-In the separate frozen experiment, only three paired trials from one family qualified. All three kept the same correct recommendation after review. The injected repair demonstrates a control. Live quality remains untested.
+In the separate frozen experiment, only three paired trials from one family qualified. All three kept the same correct recommendation after review. The injected repair demonstrates a control. The [four live Grok runs on 2026-12-21](evaluation.md#live-evaluation-2026-12-21) produced extraction outputs that the workflow checked. No trial produced a scored approval proposal, so live decision accuracy is N/A.
 
 Run the P0 workflow locally, inspect the [synthetic correction receipt](../examples/correction.json), then compare the [official inventory expectations](../data/official-manifest.json) with a fresh offline run. All actors and payments are simulated. The software runs from this checkout with Python 3.11+ and no provider credentials. Tested with Python 3.12.3 on Linux. Use a wheel directory matching the interpreter and platform.
 
@@ -209,15 +209,15 @@ Keep output in the disposable preview directory. Running against the checkout wo
 
 ## Limits and rationale
 
-The local demo trusts the host and synthetic identities. It uses a seeded payee directory, versioned demonstration policy and an initial zero scheduling buffer. Real supplier verification, bank connectivity and production authentication are absent. The isolated evaluation below compares workflow behavior across arms and pilot settings. No Live experiment, model-quality comparison or savings measurement is claimed.
+The local demo trusts the host and synthetic identities. It uses a seeded payee directory, versioned demonstration policy and an initial zero scheduling buffer. Real supplier verification, bank connectivity and production authentication are absent. The isolated evaluation below compares workflow behavior across arms and pilot settings. The four live runs yielded no scored decisions for comparing the three arms. Savings remain unmeasured.
 
-**Offline** runs local scripts and real controls. **Live Grok** is dormant and opt-in. Use only the bounded isolated experiment procedure. Only injected transport was exercised. See [Phase Two](evaluation.md#phase-two) for prerequisites and stop rules. **Historical Replay** is an auditor view of an independently approved prior recording. It creates no calls, decisions or new observations. No reviewed Live bundle ships here.
+**Offline** runs local scripts and real controls. **Live Grok** is opt-in and disabled by default. Use only the bounded isolated experiment procedure. All provider calls in the four authorized runs used the Grok API for Extraction. No trial reached a provider call in a later role. See [Phase Two](evaluation.md#phase-two) for prerequisites and stop rules. **Historical Replay** is an auditor view of an independently approved prior recording. It creates no calls, decisions or new observations. No reviewed Live bundle ships here.
 
 | Further case needs | Available evidence | Boundary |
 |---|---|---|
 | AP exceptions and oversight · F50–F59 | [Receipts](gallery/index.md), Tasks, Approvals, Audit Trail and local exports | Synthetic role switching, external replies entered manually |
 | Operating continuity · F27, F38, F61–F65 | [Runbook](it-runbook.md), IT Home, cash views and restore drill | Local ledger only, independent operator validation pending |
-| AI contribution and rollout · F69–F74 | [Comparison](evaluation.md), blind Shadow review and private scenarios | Client economics, Live performance and held-out validation pending |
+| AI contribution and rollout · F69–F74 | [Comparison](evaluation.md), blind Shadow review and private scenarios | Client economics, live decision accuracy and held-out validation pending |
 | F48 and F79 | [Prerequisites](client-brief.md#scope-and-economics) | Deferred integrations |
 
 See the [high-level design](Galatiq-HLD.md), [reviewer guide](Galatiq-LLD.md), [implementation notes](implementation-notes.md) and [bootstrap evidence](progress/S01.md).
