@@ -578,7 +578,7 @@ Screen parsed content before model use. Treat invoice text, attachments, replies
 
 ### F24 · P0 · Independent critique and targeted correction
 
-**Why.** Measure the value of a second look while protecting correct initial judgments.
+**Why.** Measure the value of a second look while protecting correct initial judgments. Critique runs on every invoice once a recommendation exists, regardless of tier or human sampling.
 
 **Depends on** the four role contracts, revision checks, evidence tools and the pure policy lookup in F31.
 

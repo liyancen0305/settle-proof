@@ -80,7 +80,7 @@ The [final review](final-review.md) traces the Limited trial and the held shorta
 
 ## Review boundaries
 
-The operational workflow requires an Independent AI Reviewer for each approval or rejection recommendation, including eligible L1 and corrected proposals. A pre-decision hold can stop processing before a proposal exists. Failed or incomplete review cannot authorize payment. Sampling adds independent AP review after the AI check. The comparison arms below isolate the effect of review in evaluation only.
+Critique runs on every invoice in the operational workflow. The Independent AI Reviewer checks approval and rejection recommendations, including eligible L1 and corrected proposals. A pre-decision hold can stop processing before a proposal exists. Failed or incomplete review cannot authorize payment. Sampling adds independent AP review after the AI check. The comparison arms below isolate the effect of review in evaluation only.
 
 [Official receipts](gallery/index.md#official) record nine specified checks passed and ten observations without expected outcomes. The two additional [synthetic milestones](gallery/index.md#extended) track one corrected invoice. Neither group measures model accuracy.
 

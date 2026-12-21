@@ -23,6 +23,8 @@ External parties have no login. IT cannot authorize an invoice. A stock count al
 
 ## Pilot gates
 
+Critique runs on every invoice once a recommendation exists. Human sampling adds an AP check even when the invoice qualifies for automatic approval.
+
 1. **Shadow** uses separate stores and blind submissions. Freeze inputs, policy and a comparable manual cohort. Independently adjudicate disagreements and probability-sample agreements by format. Report coverage, uncertainty and unresolved cases. Require a witnessed recovery drill, validated identities, privacy approval and agreed safety and cost thresholds before progressing.
 2. **Assisted** keeps AP decision authority even at low value. Review erroneous holds and missed risks weekly. Require measured handling improvement within cost and quality limits and zero unauthorized or repeat debits before narrowing human review.
 3. **Limited** admits only approved low-risk suppliers with sampling, complete evidence and independent critique. AP manager proposes, VP reviews. Compare sampled outcomes and workload against Assisted. Require renewed finance sign-off and held-out regression checks before expansion.

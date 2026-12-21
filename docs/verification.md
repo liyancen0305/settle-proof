@@ -6,7 +6,7 @@ Run commands from the repository root. Start with the [reviewer demo](../README.
 
 On Linux or macOS with Python 3.11+, venv, pip and internet for first installation, run `./start.sh` from this checkout. Follow the printed loopback address (normally 127.0.0.1 port 8330). No bank credentials, browser automation, official cases or model key are needed. Initial history preparation can take several minutes.
 
-- `./start.sh` opens synthetic approvals. Choose **approver → Switch user → Review & Approve → Decision Receipt**. Compare the [sample corrected receipt][missing-zero] with the source. The Independent AI Reviewer checks recommendations. [Human sampling](evaluation.md#review-boundaries) adds AP review when selected. Authorization and simulated bank settlement are separate.
+- `./start.sh` opens synthetic approvals. Choose **approver → Switch user → Review & Approve → Decision Receipt**. Compare the [sample corrected receipt][missing-zero] with the source. Critique runs on every invoice once a recommendation exists, including Level 1. [Human sampling](evaluation.md#review-boundaries) adds AP review when selected. Authorization and simulated bank settlement are separate.
 - `./start.sh --profile payments` opens four payment states and an exhausted job on port 8331. A restart can reconcile an unconfirmed transfer by original ID.
 - `./start.sh --profile history` opens a synthetic 90-day reporting workspace on port 8332. Select **cfo**, **auditor**, **it**, **manager** or **vp** in Demo user.
 

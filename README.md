@@ -42,15 +42,17 @@ Follow the [corrected invoice](docs/verification.md#extended) from a $1,500 prop
 
 ## Key Design Decisions
 
+Critique runs on every invoice: every approval or rejection recommendation is independently reviewed before it can take effect, including corrected amounts. Tiering decides only the approval path — an eligible Level 1 invoice can proceed automatically, but only after Critique. Human sampling is an additional AP check, never a substitute for Critique.
+
+If an invoice is held before a recommendation exists, there is nothing to review until the hold clears. Incomplete reviews block release. See the [review rules](docs/evaluation.md#review-boundaries).
+
 | Decision | Business consequence |
 |---|---|
-| Independent AI Reviewer | Every operational approval or rejection recommendation receives independent review, including corrections. Human sampling adds an AP check. |
+| Independent AI Reviewer | The reviewer checks the recommendation against its evidence and can request a correction. |
 | Deterministic controls | Code calculates amounts and enforces holds. An agent cannot waive a failed check. |
 | Independent authorization | Eligible L1 invoices can proceed automatically after review and controls. L2 requires AP. L3 adds an independent VP. |
 | Versioned receipts | Reviewers can reconstruct a decision before settlement and check payment separately. |
 | Cost controls | Budgets limit tokens, retries and spend. Receipts track inference charges separately from CFO processing estimates. Offline simulations incur no provider fees. |
-
-Some holds occur before a recommendation exists. Incomplete reviews block release. See the [review rules](docs/evaluation.md#review-boundaries).
 
 ## Evaluation & Results
 

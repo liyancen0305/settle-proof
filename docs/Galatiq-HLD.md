@@ -205,7 +205,7 @@ sequenceDiagram
 | Approval | Which route is justified by the validated facts? | Proposed disposition, policy references and unresolved blockers. |
 | Independent AI Reviewer | What evidence would overturn the initial recommendation, including an unjustified rejection? | Agreement, cited challenge, focused correction or escalation. |
 
-The reviewer examines every proposal reaching approval, including clean low-value cases. A read-only lookup can establish that a total was misread. A plausible product spelling without source support stays a candidate for AP. Repeating the same challenge cannot create new evidence. Stop on no progress, exhausted budget or the configured limit. The two roles can share model errors. Measure shared errors with blind human adjudication.
+Critique runs on every invoice once a recommendation exists, including clean low-value cases. The reviewer checks each corrected proposal again. A read-only lookup can establish that a total was misread. A plausible product spelling without source support stays a candidate for AP. Repeating the same challenge cannot create new evidence. Stop on no progress, exhausted budget or the configured limit. The two roles can share model errors. Measure shared errors with blind human adjudication.
 
 ### The decision receipt as the shared record
 
